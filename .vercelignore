@@ -1,0 +1,16 @@
+# Only vercel.json and public/ are needed for the static dashboard.
+# Excluding Python files prevents Vercel's Python runtime detection.
+/.env
+/.env.*
+/credentials/
+/data/
+/.venv/
+/venv/
+/*.db
+/app.py.bak_mangled
+/streamlit_app.py
+/scripts/
+/src/
+/requirements.txt
+__pycache__/
+*.pyc
