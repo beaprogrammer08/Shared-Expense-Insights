@@ -181,7 +181,9 @@ def dropdown_filter(label, options, key, help_text="", all_label="All selected")
     else:
         summary = f"Multiple selected ({len(selected)})"
 
-    with st.popover(f"{label}: {summary}", use_container_width=True, help=help_text):
+    # Align all filter controls: label on the first row, dropdown box on the second row
+    st.markdown(f"**{label}**", help=help_text)
+    with st.popover(summary, use_container_width=True):
         st.caption(f"Select {label.lower()}")
         b1, b2 = st.columns(2)
         if b1.button("Select all", key=key + "__all", use_container_width=True):
@@ -252,7 +254,8 @@ if not df.empty:
 else:
     min_date = max_date = datetime.now().date()
 with f1:
-    date_range = st.date_input("Date range", value=(min_date, max_date), help="Show records collected in this period.")
+    st.markdown("**Date range**", help="Show records collected in this period.")
+    date_range = st.date_input("Date range", value=(min_date, max_date), label_visibility="collapsed")
 
 source_options = list(SOURCE_LABELS.values())
 with f2:
