@@ -1,0 +1,6 @@
+{
+  "framework": null,
+  "installCommand": "true",
+  "buildCommand": "python3 scripts/export_for_vercel.py",
+  "outputDirectory": "public"
+}

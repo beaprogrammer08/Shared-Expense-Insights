@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Shared Expense Insights — India</title>
+  <meta name="description" content="Live research dashboard on shared expenses, UPI settlements and delayed dues in India, with evidence-backed opportunity analysis." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <div class="hero-top">
+        <div>
+          <div class="eyebrow">RESEARCH PROTOTYPE · INDIA</div>
+          <h1>Shared Expense Insights</h1>
+          <p class="subtitle">How people split expenses, settle dues, and where money gets stuck — backed by original evidence from surveys, public conversations and app reviews.</p>
+        </div>
+        <div class="freshness" id="freshness">Loading snapshot…</div>
+      </div>
+      <div class="kpis" id="kpis"></div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="panel controls-panel">
+      <div class="panel-head">
+        <div>
+          <h2>Explore the evidence</h2>
+          <p class="muted">All sources are selected by default. Use the dropdowns to focus the insights.</p>
+        </div>
+        <button class="btn btn-ghost" id="resetFilters" type="button">Reset filters</button>
+      </div>
+
+      <details class="method">
+        <summary>What questions this research answers</summary>
+        <ul>
+          <li><b>Why add shared expenses &amp; what next?</b> → Survey / Reddit / YouTube evidence + extracted fields (<em>what happened</em>, <em>what user expected</em>, <em>settlement stage</em>).</li>
+          <li><b>What happens between adding and settling?</b> → “Why delays happen” shows the journey: Added → Requested → Promised → Initiated → Completed.</li>
+          <li><b>Why days vs months?</b> → Compare “Why delays happen” (delay reasons) with “What works” (successful-settlement signals).</li>
+          <li><b>How do people settle in practice?</b> → Settlement method (UPI in-app / UPI in another app / cash / bank), workarounds, and quotes.</li>
+          <li><b>Who pays first / settles last / self-described role?</b> → Role classification (frequent payer, delayed payer, reminder sender, balance tracker) + evidence.</li>
+          <li><b>What do people trust or doubt?</b> → Incorrect balances, lack of trust, disputes, and supporting quotes.</li>
+          <li><b>What do people say outside the app?</b> → Reddit, YouTube and public review quotes with source links.</li>
+          <li><b>How do patterns differ by group type / size / amount?</b> → Group/expense/problem filters and breakdowns; size &amp; amount surfaced when mentioned in evidence.</li>
+          <li><b>What unmet needs emerge consistently?</b> → “Opportunities” ranks recurring problems across sources with evidence.</li>
+        </ul>
+      </details>
+
+      <details class="method">
+        <summary>How we handle bias (complaints are louder than quiet success)</summary>
+        <p><b>Limitation:</b> public posts and reviews over-represent people with complaints. Expenses that settle quietly often leave no trace.</p>
+        <ul>
+          <li><b>Mixed sources (not just reviews):</b> the Google Form survey captures self-reported behaviour — including smooth settlements — alongside Reddit, YouTube and app reviews.</li>
+          <li><b>Explicit “success” tracking:</b> records are classified into settlement stages including <em>Completed / Marked settled</em>; the “What works” tab surfaces successful-settlement signals.</li>
+          <li><b>Evidence over opinion:</b> every insight links to the original quote, source URL, timestamp, confidence and analysis mode.</li>
+          <li><b>Consistency check across sources:</b> opportunities are prioritised by frequency + recency + <em>source coverage</em>, not volume from one noisy channel.</li>
+          <li><b>Permitted access only:</b> official APIs / public endpoints and user-consented Form access; no logged-in scraping. Missing or restricted sources are shown as unavailable.</li>
+          <li><b>Caution:</b> directional research signals, not a statistically representative sample of all Indian users.</li>
+        </ul>
+      </details>
+
+      <details class="method">
+        <summary>How the workflow works (data → themes → insights → validation)</summary>
+        <ol>
+          <li><b>Gather (permitted only):</b> Google Form responses (OAuth / Sheets API), Reddit official API, YouTube Data API, public Play / App Store reviews. New records only; deduped by source ID; history preserved.</li>
+          <li><b>Normalize &amp; store:</b> each record keeps source, timestamp, author, text, URL and raw response in SQLite.</li>
+          <li><b>Analyze (beyond sentiment):</b> each new record is classified (group, expense, stage, method, role, problems) and structured fields are extracted (what happened / expected / actual, why delayed, workaround, product opportunity). OpenAI is used when configured; a transparent rule-based fallback keeps the local demo populated.</li>
+          <li><b>Identify themes:</b> problems are grouped into recurring themes (forgetfulness, awkward reminders, trust, incorrect balances, payment friction, disputes…) and quantified by frequency, recency and source coverage.</li>
+          <li><b>Compare opportunities:</b> themes are scored against the business metric — <em>reduce time-to-settle / increase settlement completion</em>.</li>
+          <li><b>Validate:</b> the “Evidence” tab is the AI Evidence Log — original quote, source URL, extracted fields, confidence, analysis mode and status for every record so insights can be audited.</li>
+        </ol>
+      </details>
+
+      <div class="filter-grid" id="filterGrid">
+        <div class="field">
+          <label for="sourceBtn">Source</label>
+          <div class="dropdown" id="sourceDropdown">
+            <button type="button" class="dropdown-toggle" id="sourceBtn" aria-expanded="false">All sources selected</button>
+            <div class="dropdown-menu" id="sourceMenu" hidden></div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="groupBtn">Who was involved</label>
+          <div class="dropdown" id="groupDropdown">
+            <button type="button" class="dropdown-toggle" id="groupBtn" aria-expanded="false">All groups</button>
+            <div class="dropdown-menu" id="groupMenu" hidden></div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="expenseBtn">Expense type</label>
+          <div class="dropdown" id="expenseDropdown">
+            <button type="button" class="dropdown-toggle" id="expenseBtn" aria-expanded="false">All expense types</button>
+            <div class="dropdown-menu" id="expenseMenu" hidden></div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="problemBtn">Problem faced</label>
+          <div class="dropdown" id="problemDropdown">
+            <button type="button" class="dropdown-toggle" id="problemBtn" aria-expanded="false">All problems</button>
+            <div class="dropdown-menu" id="problemMenu" hidden></div>
+          </div>
+        </div>
+        <div class="field">
+          <label for="dateFrom">Collected from</label>
+          <input type="date" id="dateFrom" />
+        </div>
+        <div class="field">
+          <label for="dateTo">Collected to</label>
+          <input type="date" id="dateTo" />
+        </div>
+        <div class="field field-wide">
+          <label for="searchInput">Search quotes &amp; titles</label>
+          <input type="search" id="searchInput" placeholder="e.g. UPI, remind, balance, flatmates…" />
+        </div>
+      </div>
+      <div class="filter-status" id="filterStatus"></div>
+    </section>
+
+    <nav class="tabs" id="tabs" role="tablist"></nav>
+    <section class="panel tab-content" id="tabContent"></section>
+  </main>
+
+  <footer class="wrap footer">
+    <p>Built from permitted public/survey sources only · Quotes retain original source links · Snapshot data is refreshed from the local collection pipeline.</p>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

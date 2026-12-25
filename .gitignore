@@ -10,3 +10,7 @@ credentials/
 .DS_Store
 app.py.bak_mangled
 .DS_Store
+
+# Vercel static snapshot (public, redacted)
+!public/data/
+!public/data/insights.json

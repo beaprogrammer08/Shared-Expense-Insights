@@ -79,10 +79,22 @@ Fill in:
 5. Open the Google Sheet linked to your Form -> **Share** -> add service account email (Viewer).
 6. Paste the Sheet URL into the dashboard sidebar and click **Save link**.
 
-### 4. Run
+### 4. Run the live local collector + Streamlit dashboard
 ```bash
-streamlit run app.py
+streamlit run streamlit_app.py
 ```
+
+### 5. Deploy the insights dashboard on Vercel
+Vercel hosts the **static insights dashboard** (`public/`) built from a snapshot of the analyzed SQLite data. This avoids trying to run a long-running Streamlit server inside Vercel's serverless environment.
+
+- `vercel.json` sets `outputDirectory: public` and runs `python3 scripts/export_for_vercel.py` during build.
+- The script exports `data/research.db` → `public/data/insights.json` (stdlib only; redacts emails). On Vercel there is no local DB, so the committed snapshot in `public/data/insights.json` is served directly.
+- After collecting new data locally, refresh the snapshot and push it:
+  ```bash
+  python3 scripts/export_for_vercel.py
+  git add public/data/insights.json && git commit -m "Refresh insights snapshot" && git push
+  ```
+- For **continuous live collection**, run `streamlit_app.py` (local or on a persistent host such as Streamlit Community Cloud / Render / Railway with persistent storage for `data/` and secure secret storage for `.env` and `credentials/`).
 
 ## Notes
 - SQLite DB is stored at `data/research.db` by default.
@@ -92,7 +104,10 @@ streamlit run app.py
 
 ## Project structure
 ```text
-app.py                     # Streamlit dashboard
+streamlit_app.py           # Live Streamlit dashboard + background collectors
+public/                    # Vercel static insights dashboard (index.html, styles.css, app.js, data/insights.json)
+scripts/export_for_vercel.py # Export SQLite snapshot to public/data/insights.json
+vercel.json                # Vercel static build config
 src/
   config.py                # env/config
   db.py                    # SQLite models & helpers
