@@ -1,0 +1,12 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+venv/
+data/
+credentials/
+*.db
+.streamlit/secrets.toml
+.DS_Store
+app.py.bak_mangled
+.DS_Store
