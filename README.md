@@ -87,7 +87,7 @@ streamlit run streamlit_app.py
 ### 5. Deploy the insights dashboard on Vercel
 Vercel hosts the **static insights dashboard** (`public/`) built from a snapshot of the analyzed SQLite data. This avoids trying to run a long-running Streamlit server inside Vercel's serverless environment.
 
-- `vercel.json` sets `outputDirectory: public` and runs `python3 scripts/export_for_vercel.py` during build.
+- `vercel.json` sets `outputDirectory: public` and `.vercelignore` excludes all Python sources so Vercel treats this as a pure static site (no `app.py` / WSGI detection).
 - The script exports `data/research.db` → `public/data/insights.json` (stdlib only; redacts emails). On Vercel there is no local DB, so the committed snapshot in `public/data/insights.json` is served directly.
 - After collecting new data locally, refresh the snapshot and push it:
   ```bash
