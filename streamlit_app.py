@@ -15,6 +15,35 @@ from src.ui.data_access import load_records, load_sync_state, get_form_link, sav
 from src.utils import extract_google_sheet_id
 
 st.set_page_config(page_title="Shared Expense Research Engine (India)", layout="wide")
+# Compact, left-aligned checkboxes inside filter dropdown popovers
+st.markdown("""
+<style>
+div[data-testid="stPopoverBody"] div[data-testid="stCheckbox"] {
+    display: flex;
+    justify-content: flex-start;
+    margin: 0 0 2px 0;
+}
+div[data-testid="stPopoverBody"] div[data-testid="stCheckbox"] > label {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 7px;
+    margin: 0;
+    padding: 0;
+    font-size: 13px;
+    text-align: left;
+}
+div[data-testid="stPopoverBody"] input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    min-width: 14px;
+    margin: 0;
+    flex: 0 0 auto;
+    accent-color: #2f5fe0;
+}
+</style>
+""", unsafe_allow_html=True)
 init_db()
 
 # Start scheduler once per process
