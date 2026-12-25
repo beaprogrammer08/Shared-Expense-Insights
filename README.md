@@ -95,6 +95,7 @@ Vercel hosts the **static insights dashboard** (`public/`) built from a snapshot
   git add public/data/insights.json && git commit -m "Refresh insights snapshot" && git push
   ```
 - For **continuous live collection**, run `streamlit_app.py` (local or on a persistent host such as Streamlit Community Cloud / Render / Railway with persistent storage for `data/` and secure secret storage for `.env` and `credentials/`).
+- A correct Vercel deployment builds from a commit with `vercel.json` + `.vercelignore` and shows a build time after the static dashboard commits — never the initial `Initial research dashboard prototype` commit.
 
 ## Notes
 - SQLite DB is stored at `data/research.db` by default.
