@@ -18,9 +18,12 @@
 
   const SOURCE_ORDER = ["google_form", "reddit", "youtube", "play_store", "app_store"];
   let DATA = { records: [], sync_state: [], source_labels: {}, generated_at: null };
+  const INITIAL_TAB = new URLSearchParams(location.search).get("tab");
   let state = {
     sources: new Set(), groups: new Set(), expenses: new Set(), problems: new Set(),
-    from: "", to: "", q: "", tab: "overview", evidencePage: 1,
+    from: "", to: "", q: "",
+    tab: TABS.some(([id]) => id === INITIAL_TAB) ? INITIAL_TAB : "overview",
+    evidencePage: 1,
   };
   let options = { sources: [], groups: [], expenses: [], problems: [] };
 
@@ -600,6 +603,9 @@
     $("tabs").querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
       state.tab = b.dataset.tab;
       state.evidencePage = 1;
+      const url = new URL(location.href);
+      url.searchParams.set("tab", state.tab);
+      history.replaceState(null, "", url);
       renderTabs();
       renderTab();
     }));
