@@ -1,0 +1,11 @@
+[theme]
+# Splitwise-inspired palette: Mountain Meadow #1CC29F, Morning Glory #ACE4D6,
+# Outer Space #373B3F, Slate #52595F.
+primaryColor = "#0A7A62"
+backgroundColor = "#F4FBF8"
+secondaryBackgroundColor = "#E4F8F2"
+textColor = "#373B3F"
+font = "sans serif"
+
+[browser]
+gatherUsageStats = false

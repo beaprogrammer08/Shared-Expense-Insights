@@ -318,7 +318,7 @@
               <line x1="${x}" y1="${pad - 10}" x2="${x}" y2="${h - pad}" stroke="#e9edf5"/>`;
     }).join("");
     const dots = opp.map((o) => {
-      const color = o.priority_score >= .7 ? "#d94f3d" : o.priority_score >= .45 ? "#2f5fe0" : "#0f8b72";
+      const color = o.priority_score >= .7 ? "#0a7a62" : o.priority_score >= .45 ? "#1cc29f" : "#ace4d6";
       return `<g><circle cx="${X(o.frequency)}" cy="${Y(o.delay_lift_pp)}" r="${R(o.sources)}" fill="${color}" fill-opacity=".72" stroke="#fff" stroke-width="1.5">
         <title>${esc(o.problem)} — frequency ${o.frequency}, delay lift ${o.delay_lift_pp} pp, ${o.sources} source(s), priority ${o.priority_score}</title></circle>
         <text x="${X(o.frequency)}" y="${Y(o.delay_lift_pp) - R(o.sources) - 5}" text-anchor="middle" font-size="10" fill="#3b4a60">${esc(o.problem.slice(0, 22))}</text></g>`;
@@ -327,7 +327,7 @@
       ${grid}
       <text x="${w / 2}" y="${h - 12}" text-anchor="middle" font-size="12" fill="#5b6779">Mentions (how often seen) →</text>
       <text x="16" y="${h / 2}" transform="rotate(-90 16 ${h / 2})" text-anchor="middle" font-size="12" fill="#5b6779">7-day delay lift (pp vs baseline) →</text>
-      <text x="${w - 20}" y="18" text-anchor="end" font-size="10.5" fill="#5b6779">Bubble size = source coverage · Red = highest priority</text>
+      <text x="${w - 20}" y="18" text-anchor="end" font-size="10.5" fill="#52595f">Bubble size = source coverage · Deep mint = highest priority</text>
       ${dots}
     </svg>`;
   }

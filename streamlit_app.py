@@ -16,9 +16,29 @@ from src.ui.data_access import load_records, load_sync_state, get_form_link, sav
 from src.utils import extract_google_sheet_id
 
 st.set_page_config(page_title="Shared Expense Research Engine (India)", layout="wide")
-# Compact, left-aligned checkboxes inside filter dropdown popovers
+
+# Splitwise-inspired palette: Mountain Meadow #1CC29F, Morning Glory #ACE4D6,
+# Outer Space #373B3F, Slate #52595F. Green = settled, red = delayed/owed.
+SPLITWISE_COLORS = ["#1CC29F", "#0A7A62", "#ACE4D6", "#0088CC", "#373B3F", "#F2A65A", "#C74848"]
+px.defaults.color_discrete_sequence = SPLITWISE_COLORS
+px.defaults.color_continuous_scale = ["#E8FAF3", "#ACE4D6", "#1CC29F", "#0A7A62"]
+
 st.markdown("""
 <style>
+/* Splitwise mint header band + charcoal typography */
+[data-testid="stHeader"] { background: linear-gradient(135deg, #e8faf3 0%, #ace4d6 55%, #c9f0e4 100%); border-bottom: 3px solid #1cc29f; }
+[data-testid="stSidebar"] { background: #e4f8f2; border-right: 1px solid #d9ece6; }
+h1, h2, h3 { color: #373b3f; }
+[data-testid="stMetricLabel"] { color: #0a7a62; font-weight: 700; }
+[data-testid="stMetricValue"] { color: #373b3f; }
+[data-testid="stMetric"] { background: #ffffff; border: 1px solid #d9ece6; border-radius: 10px; padding: 10px 12px; }
+[data-testid="stTabs"] [data-baseweb="tab"] { color: #52595f; font-weight: 700; }
+[data-testid="stTabs"] [aria-selected="true"] { color: #0a7a62; }
+[data-testid="stTabs"] [data-baseweb="tab-highlight"] { background-color: #1cc29f; }
+.stButton > button { background: #1cc29f; color: #163b33; border: 1px solid #1cc29f; font-weight: 700; }
+.stButton > button:hover { background: #12b08f; border-color: #12b08f; color: #102f28; }
+.stAlert [data-testid="stAlertContentSuccess"] { background: #e2f7f0; }
+/* Compact, left-aligned checkboxes inside filter dropdown popovers */
 div[data-testid="stPopoverBody"] div[data-testid="stCheckbox"] {
     display: flex;
     justify-content: flex-start;
@@ -41,7 +61,7 @@ div[data-testid="stPopoverBody"] input[type="checkbox"] {
     min-width: 14px;
     margin: 0;
     flex: 0 0 auto;
-    accent-color: #2f5fe0;
+    accent-color: #0a7a62;
 }
 </style>
 """, unsafe_allow_html=True)
