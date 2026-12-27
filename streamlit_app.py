@@ -9,6 +9,7 @@ from src.config import (
     SYNC_FORM_MINUTES, SYNC_REDDIT_HOURS, SYNC_SOCIAL_HOURS, SYNC_REVIEWS_HOURS,
     OPENAI_API_KEY, GOOGLE_SHEET_ID, REDDIT_CLIENT_ID, YOUTUBE_API_KEY,
 )
+from src.analysis.opportunities import rank_opportunities
 from src.db import init_db
 from src.scheduler import get_scheduler, trigger_sync, scheduler_status
 from src.ui.data_access import load_records, load_sync_state, get_form_link, save_form_link
@@ -138,7 +139,7 @@ with st.sidebar:
         st.divider()
         st.subheader("Integration readiness")
         st.write({
-            "OpenAI key": bool(OPENAI_API_KEY),
+            "OpenAI key (live analysis)": bool(OPENAI_API_KEY) and not OPENAI_API_KEY.startswith("your_"),
             "Google Sheet configured": bool(extract_google_sheet_id(link_input) or GOOGLE_SHEET_ID),
             "Reddit API configured": bool(REDDIT_CLIENT_ID),
             "YouTube API configured": bool(YOUTUBE_API_KEY),
@@ -242,10 +243,11 @@ with st.expander("How the workflow works (data → themes → insights → valid
     st.markdown("""
 1. **Gather (permitted only):** Google Form responses (OAuth/Sheets API), Reddit (official API), YouTube (Data API), Play/App Store reviews (public endpoints). New records only; deduped; history preserved.
 2. **Normalize & store:** each record keeps source, timestamp, author, text, URL, raw JSON in SQLite.
-3. **Analyze (beyond sentiment):** each new record is classified (group, expense, stage, method, role, problems) and structured fields are extracted (what happened/expected/actual, why delayed, workaround, opportunity). OpenAI used when configured; transparent rule-based fallback used in local demo.
-4. **Identify themes:** problems are grouped into recurring themes (forgetfulness, awkward reminders, trust, incorrect balances, payment friction, disputes, etc.) and quantified by frequency/recency/source coverage.
-5. **Compare opportunities:** themes are scored/prioritized by impact on the business metric (*reduce time-to-settle / increase settlement completion*).
-6. **Validate:** "Evidence" tab provides the AI Evidence Log — original quote, source URL, extracted fields, confidence, analysis mode, and status for every record so insights can be audited.
+3. **Filter strictly for relevance:** generic payment/app complaints (UPI failures, cashback, login bugs) and Splitwise subscription/entry-limit complaints are excluded; only records with clear shared/group expense or settlement context enter the insight funnel.
+4. **Analyze (beyond sentiment):** each new record is classified (group, expense, stage, method, role, problems) and structured fields are extracted (what happened/expected/actual, why delayed, workaround, opportunity). OpenAI produces validated structured JSON when configured; a transparent rule-based fallback is used otherwise.
+5. **Separate success from delay:** each relevant record gets a 7-day settlement outcome (*within_7d*, *delayed*, *unknown*) with its supporting evidence, so successful settlements are counted separately from stuck ones.
+6. **Prioritise against the business metric:** opportunities are ranked by **7-day settlement completion rate** impact (frequency, 7-day delay lift, recency, source coverage × confidence), with hard guardrails excluding automated reminders, monetary incentives and UPI/payment functionality changes.
+7. **Validate:** a manually labelled 20-record golden dataset is compared against AI predictions (agreement % and documented errors), and the AI Evidence Log shows original quote, source link, extracted insight, timestamp, confidence and validation status for audit.
 """)
 
 st.subheader("Explore the data")
@@ -270,9 +272,10 @@ with st.expander("How we handle bias (complaints are louder than quiet success)"
 
 **How this workflow accounts for it:**
 - **Mixed sources (not just reviews):** Google Form survey captures self-reported behaviour (including smooth settlements) alongside Reddit/YouTube/app reviews.
-- **Explicit “success” tracking:** records are classified by settlement stage (including *Completed/Marked settled*); the “What works” tab surfaces successful-settlement signals.
-- **Evidence over opinion:** every insight shows the original quote, source link, timestamp, and analysis confidence/mode.
-- **Consistency check across sources:** opportunities are prioritised by frequency + recency + *source coverage* (not volume from one noisy channel alone).
+- **Explicit success vs delay split:** each relevant record has a `settlement_outcome` (`within_7d` / `delayed` / `unknown`) with supporting evidence; the “What works” tab surfaces successful settlements, and the 7-day completion rate always shows its known-outcome denominator (`within_7d ÷ known_outcome`).
+- **Known-outcome denominator:** records with no timing evidence are reported as `unknown`, not silently counted as either success or failure; survey Q10 provides the clearest 7-day denominator (small self-selected sample).
+- **Evidence over opinion:** every insight shows the original quote, source link, timestamp, confidence and analysis mode.
+- **Consistency check across sources:** opportunities are weighted by frequency + 7-day delay lift + recency + *source coverage* (not volume from one noisy channel alone).
 - **Permitted access only:** official APIs/public endpoints and user-consented Form access; no logged-in scraping. Missing sources are shown as unavailable.
 - **Caution:** results are directional research signals, not a statistically representative sample of all Indian users.
 """)
@@ -366,6 +369,7 @@ tab_names = [
     "🧭 Why delays happen",
     "✅ What works",
     "💡 Opportunities",
+    "✅ Validation",
     "🔎 Evidence",
 ]
 if admin_view:
@@ -381,20 +385,24 @@ with tabs[0]:
         new_24h = len(df[pd.to_datetime(df["collected_at"], utc=True) >= cutoff])
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Total signals collected", total, help="All survey responses, posts, comments, and reviews collected so far.")
-    c2.metric("New in last 24 hours", new_24h)
+    c2.metric("Relevant shared-expense records", int(filtered["relevant"].fillna(False).sum()) if not filtered.empty else 0,
+              help="After strict relevance filtering (generic payment/app complaints excluded).")
     c3.metric("Matching your filters", len(filtered))
-    analyzed_pct = (filtered["analyzed"].mean() * 100) if not filtered.empty else 0
-    c4.metric("AI-analyzed", f"{analyzed_pct:.0f}%")
+    known = filtered[filtered["settlement_outcome"].isin(["within_7d", "delayed"])] if not filtered.empty else filtered
+    win = known[known["settlement_outcome"] == "within_7d"] if not known.empty else known
+    c4.metric("7-day settlement completion", f"{human_pct(len(win), len(known))} ({len(win)}/{len(known)})",
+              help="Business metric: % of relevant records with known 7-day outcome that settled within 7 days. Unknown timing is excluded from denominator.")
 
     # Plain-language insights
     if not filtered.empty:
-        probs = filtered.explode("problems")
+        rel_df = filtered[filtered["relevant"] == True]
+        probs = rel_df.explode("problems")
         probs = probs[probs["problems"].notna() & (probs["problems"] != "")]
         top_problem = probs["problems"].value_counts().index[0] if not probs.empty else "No clear problem yet"
         top_problem_count = int(probs["problems"].value_counts().iloc[0]) if not probs.empty else 0
 
-        delayed = filtered[filtered["settlement_stage"].isin(["Requested","Promised","Initiated","Added","Unknown"])]
-        delayed_pct = human_pct(len(delayed), len(filtered))
+        delayed = filtered[filtered["settlement_outcome"] == "delayed"]
+        delayed_pct = human_pct(len(delayed), len(known))
 
         methods = filtered.explode("settlement_method")
         methods = methods[methods["settlement_method"].notna() & (methods["settlement_method"] != "")]
@@ -407,7 +415,7 @@ with tabs[0]:
         st.markdown("### Key insights (easy view)")
         i1, i2, i3 = st.columns(3)
         i1.success(f"**Most common problem:** {top_problem}\n\nSeen in {top_problem_count} records.")
-        i2.warning(f"**Where money gets stuck:** {delayed_pct} of filtered records are not fully settled yet.\n\nMost mentioned method: {top_method}.")
+        i2.warning(f"**Where money gets stuck:** {delayed_pct} of known-outcome records are delayed or still open.\n\nMost mentioned method: {top_method}.")
         i3.info(f"**Who this affects most:** {top_group}\n\nBased on the current filters.")
 
         # Quick action-oriented takeaway
@@ -556,9 +564,10 @@ with tabs[5]:
         stage_counts = b_df.groupby("settlement_stage").size().reindex(order).fillna(0).reset_index(name="count")
         stage_counts["settlement_stage"] = stage_counts["settlement_stage"].astype(str)
         st.plotly_chart(px.bar(stage_counts, x="settlement_stage", y="count", title="Where people are in the settlement journey"), use_container_width=True)
-        stuck = int(stage_counts[stage_counts["settlement_stage"].isin(["Added","Requested","Promised","Initiated","Unknown"])]["count"].sum())
-        done = int(stage_counts[stage_counts["settlement_stage"].isin(["Completed","Marked settled"])]["count"].sum())
-        st.info(f"**Insight:** {stuck} records show money still stuck/in progress, while {done} show completed settlement. The biggest drop-off points are the tallest bars before 'Completed'.")
+        stuck = int((b_df["settlement_outcome"] == "delayed").sum())
+        within = int((b_df["settlement_outcome"] == "within_7d").sum())
+        unknown = int((b_df["settlement_outcome"] == "unknown").sum())
+        st.info(f"**Insight:** {stuck} records explicitly show delayed/open settlement, {within} settled within 7 days, and {unknown} have no 7-day timing evidence (excluded from the completion-rate denominator).")
 
         col1, col2 = st.columns(2)
         with col1:
@@ -584,8 +593,9 @@ with tabs[6]:
     st.caption("Signals from records where settlement was completed or described as smooth.")
     s = filtered.copy()
     if not s.empty:
-        success = s[s["settlement_stage"].isin(["Completed","Marked settled"]) | s["content"].fillna("").str.lower().str.contains("settled|paid back|cleared", regex=True)]
-        st.metric("Signals of successful/quick settlement", len(success))
+        success = s[s["settlement_outcome"] == "within_7d"]
+        st.metric("Successful settlements within 7 days", len(success),
+                  help="Explicit 7-day/quick settlement evidence, separated from delayed/open outcomes to counter complaint over-representation.")
         if not success.empty:
             methods = success.explode("settlement_method")
             methods = methods[methods["settlement_method"].notna() & (methods["settlement_method"] != "")]
@@ -599,86 +609,140 @@ with tabs[6]:
     else:
         st.info("No data yet.")
 
-# 8. Opportunity Matrix
+# 8. Opportunity Matrix (7-day settlement business metric)
 with tabs[7]:
-    st.subheader("Best product opportunities (prioritized)")
-    st.caption("Goes beyond sentiment: problems are identified, quantified, and compared against a business metric (faster successful settlement).")
+    st.subheader("Which problems to solve first (7-day settlement metric)")
+    st.caption("Ranked by impact on the share of shared expenses settled within 7 days — with prohibited solutions excluded.")
 
     st.markdown("""
-**Business metric (target):** *Settlement completion rate / time-to-settle* for shared expenses (reduce delayed or stuck settlements).
-**How to read scores:** Priority combines **frequency** (how often), **recency** (how current), and **source coverage** (seen across survey + public sources). This is directional evidence, not a statistically representative survey.
+**Business metric:** *7-day settlement completion rate* = % of relevant shared expenses settled within 7 days.
+**Priority formula:** `0.40 × frequency + 0.30 × 7-day delay lift + 0.15 × recency + 0.15 × source coverage`, scaled by average AI confidence.
+**Guardrails (excluded):** automated reminders/auto-nudges, monetary incentives/cashback/penalties, and any change to UPI or payment functionality. Only clarity, reconciliation, trust, social comfort and user-controlled summary directions are allowed.
 """)
     o = filtered.copy()
     if not o.empty:
-        # Build opportunity scoring from problem frequency x recency x evidence availability
-        probs = o.explode("problems")
-        probs = probs[probs["problems"].notna() & (probs["problems"] != "")]
-        if probs.empty:
-            st.info("No classified problems yet for the selected filters.")
-        else:
-            now = pd.Timestamp.now(tz="UTC")
-            probs["collected_at"] = pd.to_datetime(probs["collected_at"], utc=True, errors="coerce")
-            probs["recency_days"] = (now - probs["collected_at"]).dt.total_seconds() / 86400.0
-            probs["recency_weight"] = (1 / (1 + probs["recency_days"].clip(lower=0))).fillna(0.5)
-            agg = probs.groupby("problems").agg(
-                frequency=("problems", "size"),
-                recency_score=("recency_weight", "sum"),
-                sources=("source", "nunique"),
-                sample_quote=("evidence_quote", "last"),
-                sample_opportunity=("product_opportunity", "last"),
-            ).reset_index()
-            # normalize
-            for col in ["frequency","recency_score","sources"]:
-                mx = agg[col].max() or 1
-                agg[col+"_n"] = agg[col] / mx
-            agg["priority_score"] = (0.5*agg["frequency_n"] + 0.3*agg["recency_score_n"] + 0.2*agg["sources_n"]).round(3)
-            agg = agg.sort_values(["priority_score","frequency"], ascending=False)
-            top = agg.iloc[0]
-            st.success(f"**Top opportunity:** Solve **{top['problems']}** first. It appears {int(top['frequency'])} times across {int(top['sources'])} source(s). Suggested direction: {top['sample_opportunity']}")
-            show_agg = agg[["problems","priority_score","frequency","sources","sample_opportunity","sample_quote"]].rename(columns={
-                "problems":"Problem",
-                "priority_score":"Priority (0-1)",
-                "frequency":"How often seen",
-                "sources":"Sources covered",
-                "sample_opportunity":"Product idea",
-                "sample_quote":"Example user quote",
+        opp = rank_opportunities(o.to_dict("records"))
+        s = opp["summary"]
+        a, b, c = st.columns(3)
+        a.metric("Relevant records", s["relevant_records"])
+        b.metric("7-day completion rate", f"{s['within_7d_rate']}%" if s["within_7d_rate"] is not None else "n/a",
+                 help=f"{s['within_7d']} within 7 days out of {s['outcome_known']} with known outcome; {s['unknown']} unknown timing excluded.")
+        c.metric("Guardrail rewrites", opp["guardrail_fixes_applied"],
+                 help="Prohibited solution ideas replaced with an allowed direction.")
+        st.caption("7-day outcome by source (shows outcome-availability bias across channels):")
+        st.dataframe(pd.DataFrame(s["by_source"]).T.reset_index().rename(columns={"index": "source"}),
+                     use_container_width=True, hide_index=True)
+
+        ranked = opp["ranked"]
+        if ranked:
+            top = ranked[0]
+            st.success(f"**Top opportunity:** Solve **{top['problem']}** first. Priority {top['priority_score']} — "
+                       f"{top['frequency']} mentions across {top['sources']} source(s), "
+                       f"delay rate {top['delay_rate_pct']}% ({top['delay_lift_pp']:+} pp vs baseline). "
+                       f"Allowed direction: {top['product_opportunity']}")
+            show_agg = pd.DataFrame(ranked)[[
+                "problem", "priority_score", "frequency", "delayed_mentions", "delay_rate_pct",
+                "delay_lift_pp", "sources", "avg_confidence", "product_opportunity", "sample_quote",
+            ]].rename(columns={
+                "problem": "Problem", "priority_score": "Priority (0-1)", "frequency": "Mentions",
+                "delayed_mentions": "Delayed mentions", "delay_rate_pct": "Delay rate %",
+                "delay_lift_pp": "Delay lift vs baseline (pp)", "sources": "Sources covered",
+                "avg_confidence": "Avg AI confidence", "product_opportunity": "Allowed product direction",
+                "sample_quote": "Example user quote",
             })
             st.dataframe(show_agg, use_container_width=True, hide_index=True)
-            st.plotly_chart(px.scatter(agg, x="frequency", y="sources", size="recency_score", color="priority_score",
-                                       hover_name="problems", title="Opportunity matrix (frequency vs source coverage; size=recency)"),
+            st.plotly_chart(px.scatter(pd.DataFrame(ranked), x="frequency", y="delay_lift_pp",
+                                       size="sources", color="priority_score", hover_name="problem",
+                                       title="Opportunity matrix (mentions vs 7-day delay lift; size=source coverage)"),
                             use_container_width=True)
+        else:
+            st.info("No classified problems yet for the selected filters.")
     else:
         st.info("No data yet.")
 
-# 9. AI Evidence Log
+# 9. Golden Dataset Validation
 with tabs[8]:
-    st.subheader("Evidence (what users actually said)")
-    st.caption("Every insight is backed by an original quote and source link.")
+    st.subheader("AI validation against manually labelled golden dataset")
+    try:
+        golden = json.load(open("data/golden_evaluation.json"))
+        errs = json.load(open("data/golden_error_log.json"))["errors"]
+        st.caption(f"20 hand-labelled records · analysis mode: `{golden['analysis_mode']}` · "
+                   "relevance, 7-day outcome, primary problem, guardrail compliance and overall agreement.")
+        ag = golden["agreement_percent"]
+        c1, c2, c3, c4, c5 = st.columns(5)
+        c1.metric("Relevance agreement", f"{ag['relevant']}%")
+        c2.metric("7-day outcome agreement", f"{ag['outcome']}%")
+        c3.metric("Primary problem agreement", f"{ag['primary_problem']}%")
+        c4.metric("Guardrail agreement", f"{ag['guardrail']}%")
+        c5.metric("Overall exact agreement", f"{ag['overall']}%")
+        st.markdown("#### Documented incorrect AI insights & corrections")
+        for e in errs:
+            with st.expander(f"{e['id']} · {e['golden_id']} ({e['source']}) — {e['incorrect_ai_insight'][:70]}…"):
+                st.write(f"**Record:** {e['record_excerpt']}")
+                st.warning(f"**Incorrect AI insight:** {e['incorrect_ai_insight']}")
+                st.success(f"**Human label:** {e['human_label']}")
+                st.write(f"**Why wrong:** {e['why_it_was_wrong']}")
+                st.info(f"**Correction:** {e['correction_applied']}")
+                st.write(f"**Verified after fix:** {e['verified_after_correction']}")
+        st.markdown("#### Per-record comparison (AI vs human)")
+        grow = pd.DataFrame([{
+            "ID": r["id"], "Source": r["source"],
+            "Human relevant": r["human"]["relevant"], "AI relevant": r["ai"]["relevant"],
+            "Human outcome": r["human"]["settlement_outcome"], "AI outcome": r["ai"]["settlement_outcome"],
+            "Human problem": r["human"]["problems"][0] if r["human"]["problems"] else "None",
+            "AI problem": r["ai"]["problems"][0] if r["ai"]["problems"] else "None",
+            "Match": r["agreement"]["overall"],
+        } for r in golden["rows"]])
+        st.dataframe(grow, use_container_width=True, hide_index=True)
+    except Exception as e:
+        st.info(f"Validation report not available yet: {e}")
+
+# 10. AI Evidence Log
+with tabs[9]:
+    st.subheader("AI Evidence Log (auditable insights)")
+    st.caption("Source link · original verbatim quote · extracted insight · timestamp · confidence · validation result.")
     e = filtered.copy()
     if not e.empty:
-        cols = ["collected_at","source","source_url","title","evidence_quote","what_happened","what_user_expected",
-                "what_actually_happened","why_settlement_delayed","workaround_used","product_opportunity","confidence","analyzed","analysis_error"]
-        cols = [c for c in cols if c in e.columns]
         only_relevant = st.checkbox("Show only records related to shared expenses/settlements", value=True)
         if only_relevant and "relevant" in e.columns:
             e = e[e["relevant"] == True]
-        st.dataframe(e[cols].sort_values("collected_at", ascending=False).head(200), use_container_width=True, hide_index=True)
+        e = e.sort_values("collected_at", ascending=False).head(200)
+        log = pd.DataFrame({
+            "Timestamp (UTC)": e["collected_at"].astype(str),
+            "Source": e["source"].map(lambda x: SOURCE_LABELS.get(x, x)),
+            "Source link": e["source_url"].map(lambda u: f"[Open source]({u})" if u else ""),
+            "Original quote": e["evidence_quote"].fillna(""),
+            "Extracted insight": e.apply(lambda r: (
+                f"{r.get('what_actually_happened') or ''} | Delay: {r.get('why_settlement_delayed') or 'none stated'} | "
+                f"Opportunity: {r.get('product_opportunity') or ''}"
+            ).strip(" |"), axis=1),
+            "7-day outcome": e["settlement_outcome"].fillna("unknown"),
+            "Outcome evidence": e["outcome_evidence"].fillna(""),
+            "Confidence": e["confidence"],
+            "Mode": e["analysis_mode"].fillna(""),
+            "Validation result": e.apply(lambda r: (
+                f"relevant={r.get('relevant')} · outcome={r.get('settlement_outcome')} · "
+                f"ambiguous={r.get('ambiguous')} · guardrail={r.get('guardrail_applied')} · "
+                f"relevance_reason={str(r.get('relevance_reason') or '')[:90]}"
+            ), axis=1),
+        })
+        st.dataframe(log, use_container_width=True, hide_index=True)
 
-        st.markdown("#### Quick quote cards")
-        for _, row in e.sort_values("collected_at", ascending=False).head(30).iterrows():
+        st.markdown("#### Quote cards with source links")
+        for _, row in e.head(30).iterrows():
             quote = row.get("evidence_quote") or (str(row.get("content",""))[:280])
             url = row.get("source_url") or ""
             src = SOURCE_LABELS.get(row.get('source'), row.get('source'))
-            st.markdown(f"- **{src}:** {quote}")
-            if url:
-                st.caption(url)
+            link = f" ([source]({url}))" if url else ""
+            st.markdown(f"- **{src}** · {row.get('collected_at')} · confidence {row.get('confidence')} · "
+                        f"outcome `{row.get('settlement_outcome')}` · {quote}{link}")
     else:
         st.info("No records yet.")
 
 
 # Ops / Freshness
 if admin_view:
-    with tabs[9]:
+    with tabs[10]:
         st.subheader("Source freshness & sync health")
         if not sync_df.empty:
             show_sync = sync_df.copy()

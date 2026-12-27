@@ -46,24 +46,40 @@ TIMEZONE = os.getenv("TIMEZONE", "Asia/Kolkata")
 
 # Research scope
 REDDIT_SUBREDDITS = [
-    "india", "IndiaInvestments", "personalfinanceindia", "bangalore", "mumbai",
-    "delhi", "Chennai", "Hyderabad", "IndianStudents", "Indian_Academia",
-    " roommates", "travelindia", "backpacking", "solotravel", "developersIndia"
+    # Personal finance & India-wide communities
+    "india", "personalfinanceindia", "IndiaInvestments", "IndianStudents",
+    # Cities / flatmates / rent / roommates
+    "bangalore", "mumbai", "delhi", "Chennai", "Hyderabad", "pune",
+    # Travel & shared trip expenses
+    "travelindia", "backpacking", "solotravel", "IncredibleIndia",
+    # Shared living / campus
+    "Indiangamers", "developersIndia",
 ]
-# Clean accidental space
-REDDIT_SUBREDDITS = [s.strip() for s in REDDIT_SUBREDDITS]
+REDDIT_SUBREDDITS = [s.strip() for s in REDDIT_SUBREDDITS if s.strip()]
 
 REDDIT_QUERIES = [
-    "splitwise india",
-    "split bill UPI",
-    "shared expenses roommate",
-    "pending dues friend",
-    "money owed friend india",
-    "rent split flatmate",
-    "trip expenses split",
-    "settle up UPI delay",
-    "remind friend to pay",
-    "google pay split bill",
+    # Flatmates / roommates / rent
+    "roommate rent split",
+    "flatmate expenses shared",
+    "roommate owes money",
+    "rent split UPI",
+    # Travel / trips
+    "trip expenses split friends",
+    "Goa trip split money",
+    "travel group settle expenses",
+    # Shared expenses / settlement delay / awkward reminders
+    "splitwise india friends",
+    "split bill UPI friends",
+    "friend owes money india",
+    "pending dues roommate",
+    "awkward asking money back",
+    "settle up delayed payment friends",
+    "shared expenses flatmates",
+]
+
+YOUTUBE_EXCLUDED_TERMS = [
+    "delimitation", "india bloc", "congress", "bjp", "rjd", "rahul gandhi", "politics",
+    "election", "lok sabha", "alliance",
 ]
 
 YOUTUBE_QUERIES = [

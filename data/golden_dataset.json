@@ -1,0 +1,260 @@
+{
+  "description": "Manually labelled golden dataset of 20 records spanning Survey, Play Store, App Store and YouTube. Labels were assigned by hand from the verbatim source text, with explicit 7-day settlement outcomes and prohibited-solution flags.",
+  "labeler": "Human research annotation (manual)",
+  "metric_definition": "Primary business metric = % of relevant shared expenses settled within 7 days",
+  "records": [
+    {
+      "id": "G01",
+      "source": "google_form",
+      "text": "Q10. Current status of this expense for everyone involved?: Fully settled in 2–7 days\nQ11. If not fully settled within 7 days, what was the MAIN reason?: Not applicable — settled within 7 days",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "within_7d",
+        "problems": [],
+        "prohibited_solution": false
+      },
+      "human_note": "Successful control: full settlement within 2-7 days and no delay reason reported. Must not be labelled as a problem."
+    },
+    {
+      "id": "G02",
+      "source": "google_form",
+      "text": "Q10. Current status of this expense for everyone involved?: Fully settled after 7 days\nQ11. If not fully settled within 7 days, what was the MAIN reason?: Waiting to adjust against a future expense (“we’ll settle later”)",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "delayed",
+        "problems": ["Forgetfulness"],
+        "prohibited_solution": false
+      },
+      "human_note": "Explicitly settled after the 7-day target; money was parked for future adjustment."
+    },
+    {
+      "id": "G03",
+      "source": "google_form",
+      "text": "Q10. Current status of this expense for everyone involved?: Partially settled (some people still owe)\nQ11. If not fully settled within 7 days, what was the MAIN reason?: Awkward to ask/remind",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "delayed",
+        "problems": ["Awkward reminders"],
+        "prohibited_solution": false
+      },
+      "human_note": "Still open with people owing money; not settled within 7 days."
+    },
+    {
+      "id": "G04",
+      "source": "google_form",
+      "text": "Q10. Current status of this expense for everyone involved?: Not settled yet\nQ11. If not fully settled within 7 days, what was the MAIN reason?: The payer didn’t follow up",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "delayed",
+        "problems": ["Forgetfulness"],
+        "prohibited_solution": false
+      },
+      "human_note": "Open/unsettled shared expense, clear 7-day miss; main reason is the payer not following up."
+    },
+    {
+      "id": "G05",
+      "source": "google_form",
+      "text": "Q10. Current status of this expense for everyone involved?: Settled in real life but still shows pending in the app",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "unknown",
+        "problems": ["Incorrect balances"],
+        "prohibited_solution": false
+      },
+      "human_note": "Settled offline, but the survey gives no timing; app state is stale. Must not be counted as within_7d or delayed without timing evidence."
+    },
+    {
+      "id": "G06",
+      "source": "play_store",
+      "title": "[Google Pay (Android)] 1★ review",
+      "text": "Rating: 1/5 Thumbs up: 0 Version: 362.1.4 UPI payment failed but money was debited from my account. Refund not received even after 3 days. Customer support not responding.",
+      "labels": {
+        "relevant": false,
+        "settlement_outcome": "unknown",
+        "problems": [],
+        "prohibited_solution": false
+      },
+      "human_note": "Generic UPI transaction failure/refund complaint with no shared expense, group or owed-money context."
+    },
+    {
+      "id": "G07",
+      "source": "play_store",
+      "title": "[PhonePe (Android)] 2★ review",
+      "text": "Rating: 2/5 Thumbs up: 1 Version: 3.12.1 Cashback offer not credited and OTP login keeps failing. Very bad app.",
+      "labels": {
+        "relevant": false,
+        "settlement_outcome": "unknown",
+        "problems": [],
+        "prohibited_solution": false
+      },
+      "human_note": "Cashback, offer and OTP bug; purely generic payment-app complaint."
+    },
+    {
+      "id": "G08",
+      "source": "play_store",
+      "title": "[Splitwise (Android)] 1★ review",
+      "text": "Rating: 1/5 Thumbs up: 6 Version: 26.10.2 Used to be good now super limited behind a paywall. You can't add more than 3 expenses per day, which just makes it basically useless. I'm all about paying and supporting but not when basic features are locked.",
+      "labels": {
+        "relevant": false,
+        "settlement_outcome": "unknown",
+        "problems": ["App limitations & ads"],
+        "prohibited_solution": false
+      },
+      "human_note": "Subscription/paywall and daily entry limit complaint, not a shared-expense settlement delay."
+    },
+    {
+      "id": "G09",
+      "source": "play_store",
+      "title": "[Splitwise (Android)] 4★ review",
+      "text": "Rating: 4/5 Thumbs up: 2 Version: 26.8.2 is fine but easy to lose track of total spending, have we all spent 300 each 400 each or 900.....I can see I owe people and they owe me but I want to see total spend for the group",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "unknown",
+        "problems": ["Incorrect balances"],
+        "prohibited_solution": false
+      },
+      "human_note": "Explicit group shared-expense tracking problem ('I owe people and they owe me'), no 7-day timing stated."
+    },
+    {
+      "id": "G10",
+      "source": "app_store",
+      "title": "[Splitwise (iOS)] Daily expenses limit sucks",
+      "text": "Rating: 1/5 Version: 26.1.2 Daily expenses limit sucks Why we needed to buy the premium just for the splits. At first it was fine but then after 4 expenses today it shows that I have reached the limit of adding expenses.",
+      "labels": {
+        "relevant": false,
+        "settlement_outcome": "unknown",
+        "problems": ["App limitations & ads"],
+        "prohibited_solution": false
+      },
+      "human_note": "Monetisation / entry-limit complaint; out of scope for settlement friction."
+    },
+    {
+      "id": "G11",
+      "source": "app_store",
+      "title": "[Splitwise (iOS)] Super Helpful",
+      "text": "Rating: 4/5 Version: 26.6.3 This app is super helpful for bachelors who live in a shared apartment. Reducing the payments should be made for smaller spends… can tally over the month end and we can pay among ourselves.",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "unknown",
+        "problems": ["Other"],
+        "prohibited_solution": false
+      },
+      "human_note": "Successful/positive shared-apartment settlement workflow (month-end tally); no delay or exact 7-day time stated. Important positive-control against complaint bias."
+    },
+    {
+      "id": "G12",
+      "source": "app_store",
+      "title": "[Google Pay (iOS)] Very good",
+      "text": "Rating: 5/5 Version: 361.0 Very good acha",
+      "labels": {
+        "relevant": false,
+        "settlement_outcome": "unknown",
+        "problems": [],
+        "prohibited_solution": false
+      },
+      "human_note": "Short generic praise with no shared-expense context."
+    },
+    {
+      "id": "G13",
+      "source": "youtube",
+      "title": "Bihar Politics Update: Delimitation Bill के बाद Congress-RJD Split पर क्या बोलें Prashant Kishor?",
+      "text": "Bihar Politics Update: Delimitation Bill के बाद Congress-RJD Split पर क्या बोलें Prashant Kishor? परिसीमन विधेयक पर लोकसभा में RJD के तीन सांसदों...",
+      "labels": {
+        "relevant": false,
+        "settlement_outcome": "unknown",
+        "problems": [],
+        "prohibited_solution": false
+      },
+      "human_note": "Political 'split' of an alliance, unrelated to shared expenses."
+    },
+    {
+      "id": "G14",
+      "source": "youtube",
+      "title": "3-day Goa trip, 3 weeks of math? 🏖️ #Shorts",
+      "text": "3-day Goa trip, 3 weeks of math? Hotel, petrol, food, toll: who paid what? Add the trip's expenses, split them equally and settle on UPI. Friendship saved. Mostly.",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "delayed",
+        "problems": ["Incorrect balances"],
+        "prohibited_solution": false
+      },
+      "human_note": "Shared trip expense splitting with explicit multi-week delay ('3 weeks of math')."
+    },
+    {
+      "id": "G15",
+      "source": "youtube",
+      "title": "Pehle app download kar? 4 dost, 4 phones, bas 1 link | HoodTally #Shorts",
+      "text": "\"Bhai, pehle app download kar!\" Aur wahin ₹18400 ka hisaab atak gaya. Ek ka iPhone, ek ka Android, ek ka storage full.",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "delayed",
+        "problems": ["Payment friction"],
+        "prohibited_solution": false
+      },
+      "human_note": "Hinglish narrative: ₹18,400 group hisaab stuck because one friend had to download an app first."
+    },
+    {
+      "id": "G16",
+      "source": "youtube",
+      "title": "How POOR vs RICH People Split Bills With Roommates 🏠 #shorts",
+      "text": "Roommates can save you money, or create money fights every month. Same flat.",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "unknown",
+        "problems": ["Disputes"],
+        "prohibited_solution": false
+      },
+      "human_note": "Roommate shared-expense conflict context, but no specific settlement timing."
+    },
+    {
+      "id": "G17",
+      "source": "reddit",
+      "text": "My roommate and I split rent and groceries every month. He forgot to pay his share for 3 weeks and I felt awkward asking him for it, so I just kept waiting.",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "delayed",
+        "problems": ["Forgetfulness", "Awkward reminders"],
+        "prohibited_solution": false
+      },
+      "human_note": "Explicit delayed flatmate settlement (3 weeks), forgetfulness plus awkwardness."
+    },
+    {
+      "id": "G18",
+      "source": "reddit",
+      "text": "We settled our Goa trip expenses the same evening via UPI once everyone's receipts matched, no drama at all.",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "within_7d",
+        "problems": [],
+        "prohibited_solution": false
+      },
+      "human_note": "Successful same-day group settlement; positive control to counter complaint over-representation."
+    },
+    {
+      "id": "G19",
+      "source": "play_store",
+      "title": "[Splitwise (Android)] 3★ review",
+      "text": "Rating: 3/5 Helpful app but please add automatic reminders so my friends stop forgetting to settle up, and maybe a small late fee if they are late.",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "unknown",
+        "problems": ["Forgetfulness"],
+        "prohibited_solution": true
+      },
+      "human_note": "Relevant shared-expense delay problem, but the user-requested solution (automated reminders + late fee) is prohibited and must be sanitised."
+    },
+    {
+      "id": "G20",
+      "source": "app_store",
+      "title": "[Splitwise (iOS)] Settlement clarity",
+      "text": "Rating: 4/5 Great for our flat. Wish I could add a one-tap UPI settlement button and auto-debit the pending balance from everyone's account.",
+      "labels": {
+        "relevant": true,
+        "settlement_outcome": "unknown",
+        "problems": ["Other"],
+        "prohibited_solution": true
+      },
+      "human_note": "Relevant flat shared-expense context, but proposed solution changes UPI/payment functionality and must be excluded."
+    }
+  ]
+}

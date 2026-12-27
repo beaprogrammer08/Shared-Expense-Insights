@@ -52,9 +52,9 @@
         <p><b>Limitation:</b> public posts and reviews over-represent people with complaints. Expenses that settle quietly often leave no trace.</p>
         <ul>
           <li><b>Mixed sources (not just reviews):</b> the Google Form survey captures self-reported behaviour — including smooth settlements — alongside Reddit, YouTube and app reviews.</li>
-          <li><b>Explicit “success” tracking:</b> records are classified into settlement stages including <em>Completed / Marked settled</em>; the “What works” tab surfaces successful-settlement signals.</li>
-          <li><b>Evidence over opinion:</b> every insight links to the original quote, source URL, timestamp, confidence and analysis mode.</li>
-          <li><b>Consistency check across sources:</b> opportunities are prioritised by frequency + recency + <em>source coverage</em>, not volume from one noisy channel.</li>
+          <li><b>Explicit success vs delay split:</b> every relevant record gets a 7-day outcome (<em>within_7d</em>, <em>delayed</em>, <em>unknown</em>) with supporting evidence; the 7-day completion rate always shows its known-outcome denominator, and unknown timing is never silently counted as success or failure.</li>
+          <li><b>Evidence over opinion:</b> every insight links to the original quote, source URL, timestamp, confidence and validation result.</li>
+          <li><b>Consistency check across sources:</b> opportunities are prioritised by 7-day delay lift + frequency + recency + <em>source coverage</em>, not volume from one noisy channel.</li>
           <li><b>Permitted access only:</b> official APIs / public endpoints and user-consented Form access; no logged-in scraping. Missing or restricted sources are shown as unavailable.</li>
           <li><b>Caution:</b> directional research signals, not a statistically representative sample of all Indian users.</li>
         </ul>
@@ -65,10 +65,11 @@
         <ol>
           <li><b>Gather (permitted only):</b> Google Form responses (OAuth / Sheets API), Reddit official API, YouTube Data API, public Play / App Store reviews. New records only; deduped by source ID; history preserved.</li>
           <li><b>Normalize &amp; store:</b> each record keeps source, timestamp, author, text, URL and raw response in SQLite.</li>
-          <li><b>Analyze (beyond sentiment):</b> each new record is classified (group, expense, stage, method, role, problems) and structured fields are extracted (what happened / expected / actual, why delayed, workaround, product opportunity). OpenAI is used when configured; a transparent rule-based fallback keeps the local demo populated.</li>
-          <li><b>Identify themes:</b> problems are grouped into recurring themes (forgetfulness, awkward reminders, trust, incorrect balances, payment friction, disputes…) and quantified by frequency, recency and source coverage.</li>
-          <li><b>Compare opportunities:</b> themes are scored against the business metric — <em>reduce time-to-settle / increase settlement completion</em>.</li>
-          <li><b>Validate:</b> the “Evidence” tab is the AI Evidence Log — original quote, source URL, extracted fields, confidence, analysis mode and status for every record so insights can be audited.</li>
+          <li><b>Filter strictly for relevance:</b> generic UPI/payment failures, cashback, login bugs and Splitwise subscription/entry-limit complaints are excluded; only clear shared/group expense or settlement context enters the insight funnel.</li>
+          <li><b>Analyze (beyond sentiment):</b> each new record is classified (group, expense, stage, method, role, problems) and structured fields are extracted (what happened / expected / actual, why delayed, workaround, product opportunity). OpenAI produces validated structured JSON when configured; a transparent rule-based fallback is used otherwise.</li>
+          <li><b>Separate success from delay:</b> a 7-day settlement outcome is assigned with evidence so successful settlements are counted separately from delayed ones.</li>
+          <li><b>Prioritise against the business metric:</b> themes are ranked by impact on <em>7-day settlement completion rate</em> (frequency, 7-day delay lift, recency, source coverage × confidence), with guardrails excluding automated reminders, monetary incentives and UPI/payment functionality changes.</li>
+          <li><b>Validate:</b> a manually labelled 20-record golden dataset is compared to AI predictions (agreement % + documented errors), and the “Evidence” tab is the AI Evidence Log — source link, original quote, extracted insight, timestamp, confidence and validation result.</li>
         </ol>
       </details>
 

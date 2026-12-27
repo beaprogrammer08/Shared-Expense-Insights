@@ -1,54 +1,46 @@
 # Live AI-Powered Product Discovery Engine (India)
 Shared expenses & delayed settlements research platform.
 
-This project continuously collects public/survey signals, stores them historically in SQLite, analyzes each new record with OpenAI, and shows insights in a Streamlit dashboard.
+Continuously collects public/survey signals, stores them historically in SQLite, analyzes each new record with validated structured JSON (OpenAI when configured, deterministic fallback otherwise), and presents evidence-backed insights in both a live Streamlit dashboard and a static Vercel dashboard.
+
+## Business metric & solution guardrails
+- **Primary metric:** 7-day settlement completion rate = % of relevant shared expenses settled within 7 days. Each relevant record gets `settlement_outcome` (`within_7d`, `delayed`, `unknown`) with supporting `outcome_evidence`; unknown timing is excluded from the denominator.
+- **Opportunity ranking:** `0.40 × frequency + 0.30 × 7-day delay lift + 0.15 × recency + 0.15 × source coverage`, scaled by average confidence. Delay lift compares a problem's delay rate to the baseline delay rate among relevant records.
+- **Hard guardrails:** automated reminders/auto-nudges, monetary incentives/cashback/penalties, and changes to UPI or payment functionality are never proposed or prioritised (`src/analysis/guardrails.py` sanitises any such proposal into an allowed direction: balance clarity, reconciliation, trust, social comfort, user-controlled summaries).
 
 ## What it includes
 
 ### 1) Google Form (live) integration
-- Paste your **Google Form link** or the **linked Google Sheet URL/ID** in the dashboard sidebar.
-- Connects via **Google Sheets API** using a **service account** (OAuth-based Google auth).
-- Auto-detects new rows (survey submissions).
-- Imports incrementally (hash-based dedupe) — **no manual CSV uploads**.
-- Updates DB + AI analysis on each sync.
-- Preserves historical responses (no overwrites).
-- Scheduled sync every **5–15 minutes** (default 10).
-- Manual sync button: **"Sync Form now"**.
-
-> Important: Google Forms responses must be linked to a Google Sheet. Share that sheet with the service account email as Viewer.
+- **Primary path — Forms API OAuth 2.0** (`src/collectors/google_forms_oauth.py`): reads responses directly from the Form ID using `forms.responses.readonly`. Google API keys cannot read private form responses (`401 API keys are not supported by this API`).
+- **Alternative path — Sheets API service account**: link the Form to a Google Sheet, share it as Viewer with the service account, and paste the Sheet URL in the sidebar.
+- Auto-detects new responses, dedupes by `responseId`, preserves history, syncs every 10 min and via a manual **“Sync Form now”** button.
+- Question IDs are mapped to readable labels via `src/collectors/google_form_question_map.json` (plus inference fallback), so no coded IDs appear in the dashboard.
 
 ### 2) Continuous public research collection (permitted sources)
-- **Reddit** (official API via PRAW): Indian personal finance / roommate / travel / campus communities + Splitwise/UPI dues queries.
-- **YouTube** (official YouTube Data API v3): public videos/comments about splitting bills, shared expenses, UPI settlements in India.
-- **Google Play Store**: public reviews for Splitwise / Google Pay / PhonePe (configurable).
-- **Apple App Store**: public RSS review feed for relevant apps (configurable).
+- **Reddit** (official API via PRAW): multi-subreddit search across Indian personal-finance, city, flatmate/roommate, travel and student communities using shared-expense/trip/rent/owed-money queries. Requires official Reddit script-app credentials.
+- **YouTube** (official Data API v3): videos/comments about bill splitting, shared expenses, group travel and UPI settlements in India, with political/news "split" noise filtered out.
+- **Google Play Store & Apple App Store**: newest public reviews for Google Pay, PhonePe and Splitwise; deduped by review ID.
+- **Strict relevance gating** (`src/analysis/relevance.py`): generic UPI/payment failures, refunds, cashback, login bugs, and Splitwise subscription/daily-entry-limit complaints are excluded from shared-expense insights.
 
-**Not auto-scraped (availability/permission limits):** X/Instagram/Facebook/WhatsApp logged-in/public-group scraping is not used. Only permitted APIs/official/public endpoints are used. The architecture supports adding an authorized provider adapter when credentials are available.
+**Not auto-scraped (permission limits):** X/Instagram/Facebook/WhatsApp logged-in or private-group scraping is not used. Unavailable/restricted sources are explicitly marked as failed in the dashboard with their error message.
 
 ### 3) Automatic updates / scheduling
-Background jobs (APScheduler, runs while app is running):
-- Google Form: every 10 min (configurable)
-- Reddit: every 6 hours
-- YouTube: daily (configurable; default 24h)
-- Play/App Store reviews: daily
+Background jobs (APScheduler, runs while app is running): Form every 10 min, Reddit every 6 h, YouTube every 24 h, app reviews every 24 h. Incremental checkpoints + DB unique constraint prevent duplicates; history is never overwritten. Ops/Freshness shows last success, next sync, new records and errors.
 
-Incremental ingestion:
-- Uses source IDs/timestamps/continuation checkpoints.
-- DB unique constraint prevents duplicates.
-- Historical data is never overwritten.
+### 4) Structured analysis engine
+`src/analysis/openai_analyzer.py` (primary when `OPENAI_API_KEY` is configured) produces schema-validated JSON via a purpose-built system prompt: group/expense/stage/method/role/problems, 7-day outcome, what happened/expected/actual, why delayed, workaround, product opportunity, verbatim evidence quote, calibrated confidence and explicit ambiguous-record handling. `src/analysis/rule_based.py` is a transparent fallback using the same relevance, outcome and guardrail modules.
 
-Dashboard shows last success, next scheduled sync, new records last run, failures, and freshness.
+### 5) Golden dataset validation
+`data/golden_dataset.json` contains **20 manually labelled records** (Survey, Play Store, App Store, YouTube, Reddit) with relevance, 7-day outcome, primary problem and prohibited-solution labels. Run:
+```bash
+PYTHONPATH=. .venv/bin/python scripts/evaluate_golden.py
+```
+This writes `data/golden_evaluation.json` (agreement % per dimension and overall) and is surfaced in the **Validation** tab alongside `data/golden_error_log.json`, which documents 3 real incorrect AI insights and the exact corrections applied.
 
-### 4) OpenAI analysis engine
-For every new record, extracts structured JSON:
-- Group type, expense type, settlement stage, method, user role
-- Problems (forgetfulness, awkward reminders, trust, incorrect balances, friction, disputes, etc.)
-- What happened / expected / actual / why delayed / workaround / product opportunity
-- Evidence quote + source URL preserved
-
-### 5) Streamlit dashboard
-Tabs: Overview, Survey Analysis, Reddit Insights, Social Media Insights, App Reviews, Behaviour Analysis, Successful Settlements, Opportunity Matrix, AI Evidence Log, Ops/Freshness.
-Filters: date, source, group type, expense type, problem.
+### 6) Dashboards
+- **Streamlit (live):** `streamlit_app.py` with Overview, Survey, Reddit, YouTube, App Reviews, Why delays happen, What works, Opportunities (7-day metric), Validation, AI Evidence Log, and Ops/Freshness.
+- **Vercel (static):** `public/` with the same evidence-backed insight sections and filter dropdowns (source label shows “All sources selected”, source name for one, “Multiple selected (N)” otherwise).
+- **AI Evidence Log** shows source link, verbatim quote, extracted insight, timestamp, confidence, analysis mode and validation result for each record.
 
 ## Setup
 
@@ -65,55 +57,46 @@ pip install -r requirements.streamlit.txt
 cp .env.example .env
 ```
 Fill in:
-- `OPENAI_API_KEY`
-- `GOOGLE_SERVICE_ACCOUNT_FILE` and share the target sheet with the service account email
-- `GOOGLE_SHEET_ID` (or paste link in the dashboard)
-- Reddit credentials (`REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT`)
-- `YOUTUBE_API_KEY` (optional but recommended)
+- `OPENAI_API_KEY` (real key enables live OpenAI structured analysis)
+- `GOOGLE_FORM_ID` and OAuth Desktop client JSON at `credentials/oauth_client.json`, then run `.venv/bin/python scripts/google_oauth_setup.py`
+- Optional service-account path (`GOOGLE_SERVICE_ACCOUNT_FILE`) + linked Sheet ID
+- `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_USER_AGENT` (official Reddit script app)
+- `YOUTUBE_API_KEY` (YouTube Data API v3)
 
-### 3. Google Sheets API (service account) steps
-1. Google Cloud Console -> create/select project.
-2. Enable **Google Sheets API** (and Drive API).
-3. Create **Service Account** -> create JSON key.
-4. Save key to `credentials/service_account.json`.
-5. Open the Google Sheet linked to your Form -> **Share** -> add service account email (Viewer).
-6. Paste the Sheet URL into the dashboard sidebar and click **Save link**.
-
-### 4. Run the live local collector + Streamlit dashboard
+### 3. Run live collection + dashboard
 ```bash
 streamlit run streamlit_app.py
 ```
+Refresh the static snapshot after syncing new data:
+```bash
+PYTHONPATH=. .venv/bin/python scripts/export_for_vercel.py
+git add public/data/insights.json && git commit -m "Refresh insights snapshot" && git push
+```
 
-### 5. Deploy the insights dashboard on Vercel
-Vercel hosts the **static insights dashboard** (`public/`) built from a snapshot of the analyzed SQLite data. This avoids trying to run a long-running Streamlit server inside Vercel's serverless environment.
+### 4. Deploy the static dashboard on Vercel
+Import `https://github.com/beaprogrammer08/Shared-Expense-Insights.git`. `vercel.json` sets `outputDirectory: public` and `.vercelignore` allowlists only `public/`, `vercel.json`, `package.json`, so Vercel builds it as a pure static site (no Python entrypoint detection). If Vercel shows a stale `[PYTHON_ENTRYPOINT_NOT_FOUND]` build error from an early commit, redeploy/re-import from current `main` with build cache cleared.
 
-- `vercel.json` sets `outputDirectory: public` and `.vercelignore` excludes all Python sources so Vercel treats this as a pure static site (no `app.py` / WSGI detection).
-- The script exports `data/research.db` → `public/data/insights.json` (stdlib only; redacts emails). On Vercel there is no local DB, so the committed snapshot in `public/data/insights.json` is served directly.
-- After collecting new data locally, refresh the snapshot and push it:
-  ```bash
-  python3 scripts/export_for_vercel.py
-  git add public/data/insights.json && git commit -m "Refresh insights snapshot" && git push
-  ```
-- For **continuous live collection**, run `streamlit_app.py` (local or on a persistent host such as Streamlit Community Cloud / Render / Railway with persistent storage for `data/` and secure secret storage for `.env` and `credentials/`).
-- A correct Vercel deployment builds from a commit with `vercel.json` + `.vercelignore` and shows a build time after the static dashboard commits — never the initial `Initial research dashboard prototype` commit.
-
-## Notes
-- SQLite DB is stored at `data/research.db` by default.
-- The scheduler runs inside the Streamlit process; keep it running for continuous updates.
-- For production, split collectors/analysis into a separate worker process/container.
-- Secrets should stay in `.env` / `credentials/` (gitignored).
+For continuous collection, keep `streamlit_app.py` running locally or on a persistent host (Streamlit Community Cloud / Render / Railway) with persistent storage for `data/` and secret storage for `.env` and `credentials/`.
 
 ## Project structure
 ```text
-streamlit_app.py           # Live Streamlit dashboard + background collectors
-public/                    # Vercel static insights dashboard (index.html, styles.css, app.js, data/insights.json)
-scripts/export_for_vercel.py # Export SQLite snapshot to public/data/insights.json
-vercel.json                # Vercel static build config
-src/
-  config.py                # env/config
-  db.py                    # SQLite models & helpers
-  scheduler.py             # APScheduler jobs
-  collectors/              # source collectors
-  analysis/openai_analyzer.py
-  ui/data_access.py
+streamlit_app.py                    # Live Streamlit dashboard + scheduler
+public/                             # Static Vercel dashboard + data/insights.json
+scripts/export_for_vercel.py        # Stdlib-only SQLite → JSON export (email redaction)
+scripts/evaluate_golden.py          # 20-record human-vs-AI agreement evaluation
+scripts/run_sync_once.py            # One manual sync cycle
+scripts/google_oauth_setup.py       # One-time Google Forms OAuth consent
+data/golden_dataset.json            # 20 manually labelled records
+data/golden_evaluation.json         # Agreement report
+data/golden_error_log.json          # 3 documented AI errors + corrections
+src/config.py                       # Env vars, subreddits/queries, app IDs
+src/db.py                           # SQLite models, dedupe, sync state
+src/scheduler.py                    # APScheduler orchestration
+src/collectors/                     # Forms OAuth, Sheets, Reddit, YouTube, Play/App Store
+src/analysis/relevance.py           # Strict relevance gate + 7-day outcome detection
+src/analysis/guardrails.py          # Prohibited-solution detection & sanitisation
+src/analysis/opportunities.py       # 7-day metric opportunity ranking
+src/analysis/openai_analyzer.py     # Validated OpenAI structured JSON engine
+src/analysis/rule_based.py          # Deterministic fallback analyzer
+src/ui/data_access.py               # Dashboard data access
 ```

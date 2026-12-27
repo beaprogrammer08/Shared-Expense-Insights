@@ -11,6 +11,7 @@
     ["delays", "🧭 Why delays happen"],
     ["works", "✅ What works"],
     ["opportunities", "💡 Opportunities"],
+    ["validation", "✅ Validation"],
     ["evidence", "🔎 Evidence"],
     ["ops", "⚙️ Ops / Freshness"],
   ];
@@ -195,61 +196,135 @@
     return barChart(entries, recs.length, true);
   }
 
+  const PROHIBITED = /auto(mated|matic)?\s*(remind|nudge|ping|follow[\s-]?up|message)|reminder\s+(bot|engine)|monetary\s+incentiv|cashback|reward\s+points|gamif|leaderboard|penalt|late\s+fee|change\w*\s+(the\s+)?(upi|payment)|one[\s-]?tap\s+upi|escrow|group\s+wallet|auto[\s-]?debit|upi\s+deep[\s-]?link/i;
+  const ALLOWED_IDEA = {
+    "Forgetfulness": "Clear 7-day settlement status and a visible per-person outstanding summary inside the shared ledger.",
+    "Awkward reminders": "A user-initiated, socially comfortable settlement summary that can be shared in the group chat.",
+    "Incorrect balances": "Transparent per-person balance breakdown with item-level attribution and a way to flag discrepancies.",
+    "Lack of trust": "Shared, read-only settlement history with mutual confirmation of who paid what.",
+    "Payment friction": "Clear recording of payment confirmation or unresolved transfer status in the shared ledger.",
+    "Disputes": "Item-level receipt/amount confirmation and structured disagreement notes before marking settled.",
+    "Hidden charges": "Transparent itemisation of taxes, convenience fees and extras across group members.",
+    "App limitations & ads": "Unlimited, transparent expense logging with clear group balance visibility.",
+    "Other": "Transparent, user-controlled shared-expense clarity improvements that support settlement within 7 days.",
+  };
+  function safeIdea(idea, problem) {
+    if (!idea || PROHIBITED.test(idea)) return ALLOWED_IDEA[problem] || ALLOWED_IDEA["Other"];
+    return idea;
+  }
+
+  function outcomeSummary(recs) {
+    const rel = recs.filter((r) => r.relevant === true);
+    const known = rel.filter((r) => r.settlement_outcome === "within_7d" || r.settlement_outcome === "delayed");
+    const within = known.filter((r) => r.settlement_outcome === "within_7d");
+    const delayed = known.filter((r) => r.settlement_outcome === "delayed");
+    const by_source = {};
+    for (const src of [...new Set(rel.map((r) => r.source))].sort()) {
+      const srel = rel.filter((r) => r.source === src);
+      const sknown = srel.filter((r) => r.settlement_outcome === "within_7d" || r.settlement_outcome === "delayed");
+      const sok = sknown.filter((r) => r.settlement_outcome === "within_7d");
+      by_source[src] = {
+        relevant: srel.length, known_outcome: sknown.length, within_7d: sok.length,
+        delayed: sknown.length - sok.length,
+        within_7d_rate: sknown.length ? +(100 * sok.length / sknown.length).toFixed(1) : null,
+      };
+    }
+    return {
+      relevant_records: rel.length, outcome_known: known.length,
+      within_7d: within.length, delayed: delayed.length, unknown: rel.length - known.length,
+      within_7d_rate: known.length ? +(100 * within.length / known.length).toFixed(1) : null,
+      baseline_delay_rate: known.length ? delayed.length / known.length : 0,
+      by_source,
+    };
+  }
+
   function opportunityMatrix(recs) {
+    const summary = outcomeSummary(recs);
+    const baseline = summary.baseline_delay_rate;
     const now = Date.now();
     const rows = [];
+    let guardrailFixes = 0;
     for (const r of recs) {
-      const ageDays = r.collected_at ? Math.max(0, (now - Date.parse(r.collected_at)) / 86400000) : 30;
-      const rec = 1 / (1 + (isNaN(ageDays) ? 30 : ageDays));
+      if (r.relevant !== true) continue;
       for (const p of (r.problems || [])) {
-        if (!p) continue;
-        rows.push({ problem: p, source: r.source, recency: rec, quote: r.evidence_quote || (r.content || "").slice(0, 240), idea: r.product_opportunity || "" });
+        if (!p || p === "Unknown") continue;
+        const clean = !r.product_opportunity || PROHIBITED.test(r.product_opportunity);
+        if (clean) guardrailFixes++;
+        const ageDays = r.collected_at ? Math.max(0, (now - Date.parse(r.collected_at)) / 86400000) : 30;
+        const recency = 1 / (1 + (isNaN(ageDays) ? 30 : ageDays));
+        rows.push({
+          problem: p, source: r.source, outcome: r.settlement_outcome || "unknown",
+          confidence: Number(r.confidence || 0.5), recency,
+          quote: r.evidence_quote || (r.content || "").slice(0, 240),
+          idea: safeIdea(r.product_opportunity, p),
+        });
       }
     }
     const m = new Map();
     for (const x of rows) {
-      const o = m.get(x.problem) || { problem: x.problem, frequency: 0, recency_score: 0, sources: new Set(), sample_quote: "", sample_opportunity: "" };
-      o.frequency += 1;
+      const o = m.get(x.problem) || {
+        problem: x.problem, frequency: 0, delayed_mentions: 0, known_mentions: 0,
+        recency_score: 0, sources: new Set(), confSum: 0, sample_quote: "", sample_opportunity: "", sample_delayed: false,
+      };
+      o.frequency++;
+      if (x.outcome === "within_7d" || x.outcome === "delayed") o.known_mentions++;
+      if (x.outcome === "delayed") o.delayed_mentions++;
       o.recency_score += x.recency;
       o.sources.add(x.source);
-      o.sample_quote = x.quote || o.sample_quote;
-      o.sample_opportunity = x.idea || o.sample_opportunity;
+      o.confSum += x.confidence;
+      if ((!o.sample_quote || (x.outcome === "delayed" && !o.sample_delayed)) && x.quote) {
+        o.sample_quote = x.quote; o.sample_opportunity = x.idea; o.sample_delayed = x.outcome === "delayed";
+      }
       m.set(x.problem, o);
     }
-    const arr = [...m.values()].map((o) => ({ ...o, sources: o.sources.size }));
-    const mx = (k) => Math.max(...arr.map((x) => x[k]), 1);
+    const arr = [...m.values()].map((o) => ({
+      problem: o.problem, frequency: o.frequency, delayed_mentions: o.delayed_mentions,
+      known_mentions: o.known_mentions,
+      delay_rate_pct: o.known_mentions ? +(100 * o.delayed_mentions / o.known_mentions).toFixed(1) : +(100 * baseline).toFixed(1),
+      delay_lift: o.known_mentions ? (o.delayed_mentions / o.known_mentions) - baseline : 0,
+      recency_score: o.recency_score, sources: o.sources.size,
+      avg_confidence: +(o.confSum / o.frequency).toFixed(2),
+      sample_quote: o.sample_quote, sample_opportunity: o.sample_opportunity,
+    }));
+    const mx = (k) => Math.max(...arr.map((x) => x[k]), 0.0001);
     for (const o of arr) {
-      o.priority_score = +(0.5 * (o.frequency / mx("frequency")) + 0.3 * (o.recency_score / mx("recency_score")) + 0.2 * (o.sources / mx("sources"))).toFixed(3);
+      const score = 0.40 * (o.frequency / mx("frequency"))
+        + 0.30 * (Math.max(0, o.delay_lift) / Math.max(0.0001, mx("delay_lift")))
+        + 0.15 * (o.recency_score / mx("recency_score"))
+        + 0.15 * (o.sources / mx("sources"));
+      o.priority_score = +(score * Math.max(0.3, Math.min(1, o.avg_confidence))).toFixed(3);
+      o.delay_lift_pp = +(o.delay_lift * 100).toFixed(1);
     }
-    return arr.sort((a, b) => b.priority_score - a.priority_score || b.frequency - a.frequency);
+    arr.sort((a, b) => b.priority_score - a.priority_score || b.frequency - a.frequency);
+    return { ranked: arr, summary, guardrailFixes };
   }
 
   function scatterSVG(opp) {
     if (!opp.length) return `<p class="empty">No classified themes for the selected filters.</p>`;
     const w = 720, h = 300, pad = 55;
     const maxF = Math.max(...opp.map((o) => o.frequency), 1);
+    const maxL = Math.max(...opp.map((o) => Math.abs(o.delay_lift_pp)), 1);
     const maxS = Math.max(...opp.map((o) => o.sources), 1);
-    const maxR = Math.max(...opp.map((o) => o.recency_score), 1);
     const X = (f) => pad + (f / maxF) * (w - pad - 30);
-    const Y = (s) => h - pad - (s / maxS) * (h - pad - 25);
-    const R = (r) => 5 + 13 * (r / maxR);
+    const Y = (l) => h - pad - ((l + maxL) / (2 * maxL)) * (h - pad - 25);
+    const R = (s) => 5 + 13 * (s / maxS);
     const grid = [0, .25, .5, .75, 1].map((t) => {
       const y = h - pad - t * (h - pad - 25);
       const x = pad + t * (w - pad - 30);
       return `<line x1="${pad}" y1="${y}" x2="${w - 20}" y2="${y}" stroke="#e9edf5"/>
               <line x1="${x}" y1="${pad - 10}" x2="${x}" y2="${h - pad}" stroke="#e9edf5"/>`;
     }).join("");
-    const dots = opp.map((o, i) => {
+    const dots = opp.map((o) => {
       const color = o.priority_score >= .7 ? "#d94f3d" : o.priority_score >= .45 ? "#2f5fe0" : "#0f8b72";
-      return `<g><circle cx="${X(o.frequency)}" cy="${Y(o.sources)}" r="${R(o.recency_score)}" fill="${color}" fill-opacity=".72" stroke="#fff" stroke-width="1.5">
-        <title>${esc(o.problem)} — frequency ${o.frequency}, ${o.sources} source(s), priority ${o.priority_score}</title></circle>
-        <text x="${X(o.frequency)}" y="${Y(o.sources) - R(o.recency_score) - 5}" text-anchor="middle" font-size="10" fill="#3b4a60">${esc(o.problem.slice(0, 22))}</text></g>`;
+      return `<g><circle cx="${X(o.frequency)}" cy="${Y(o.delay_lift_pp)}" r="${R(o.sources)}" fill="${color}" fill-opacity=".72" stroke="#fff" stroke-width="1.5">
+        <title>${esc(o.problem)} — frequency ${o.frequency}, delay lift ${o.delay_lift_pp} pp, ${o.sources} source(s), priority ${o.priority_score}</title></circle>
+        <text x="${X(o.frequency)}" y="${Y(o.delay_lift_pp) - R(o.sources) - 5}" text-anchor="middle" font-size="10" fill="#3b4a60">${esc(o.problem.slice(0, 22))}</text></g>`;
     }).join("");
     return `<svg class="scatter" viewBox="0 0 ${w} ${h}" role="img" aria-label="Opportunity matrix">
       ${grid}
-      <text x="${w / 2}" y="${h - 12}" text-anchor="middle" font-size="12" fill="#5b6779">Frequency (how often seen) →</text>
-      <text x="16" y="${h / 2}" transform="rotate(-90 16 ${h / 2})" text-anchor="middle" font-size="12" fill="#5b6779">Source coverage →</text>
-      <text x="${w - 20}" y="18" text-anchor="end" font-size="10.5" fill="#5b6779">Bubble size = recency · Red = highest priority</text>
+      <text x="${w / 2}" y="${h - 12}" text-anchor="middle" font-size="12" fill="#5b6779">Mentions (how often seen) →</text>
+      <text x="16" y="${h / 2}" transform="rotate(-90 16 ${h / 2})" text-anchor="middle" font-size="12" fill="#5b6779">7-day delay lift (pp vs baseline) →</text>
+      <text x="${w - 20}" y="18" text-anchor="end" font-size="10.5" fill="#5b6779">Bubble size = source coverage · Red = highest priority</text>
       ${dots}
     </svg>`;
   }
@@ -269,17 +344,24 @@
       ${opts.stage ? `<th>Where it got stuck</th>` : ""}
       ${opts.delay ? `<th>Why delayed</th>` : ""}
       ${opts.idea ? `<th>Product idea</th>` : ""}
-      ${showConfidence ? `<th>Confidence / mode</th><th>Status</th>` : ""}
+      ${opts.insight ? `<th>Extracted insight</th>` : ""}
+      ${showConfidence ? `<th>Confidence / mode</th><th>Validation result</th>` : ""}
       <th>Link</th>
     </tr></thead><tbody>` + rows.map((r) => `<tr>
-      <td class="small">${day(r.collected_at)}</td>
+      <td class="small">${dtShort(r.collected_at)}</td>
       <td><span class="tag blue">${esc(r.source_label)}</span></td>
       <td class="quote">${esc(r.evidence_quote || (r.content || "").slice(0, 300))}</td>
       ${opts.stage ? `<td>${esc(r.settlement_stage || "—")}</td>` : ""}
       ${opts.delay ? `<td>${esc(r.why_settlement_delayed || "—")}</td>` : ""}
       ${opts.idea ? `<td>${esc(r.product_opportunity || "—")}</td>` : ""}
+      ${opts.insight ? `<td>${esc([r.what_actually_happened, r.why_settlement_delayed ? "Why delayed: " + r.why_settlement_delayed : "",
+        r.product_opportunity ? "Direction: " + r.product_opportunity : ""].filter(Boolean).join(" | ") || "—")}</td>` : ""}
       ${showConfidence ? `<td>${r.confidence == null ? "—" : Number(r.confidence).toFixed(2)} · ${esc(r.analysis_mode || "—")}</td>
-        <td>${r.analyzed ? `<span class="tag ok">analyzed</span>` : `<span class="tag warn">pending</span>`}</td>` : ""}
+        <td class="small">${r.analyzed ? `<span class="tag ${r.relevant ? "ok" : "warn"}">${r.relevant ? "relevant" : "excluded"}</span>` : `<span class="tag warn">pending</span>`}
+          <span class="tag">${esc(r.settlement_outcome || "unknown")}</span>
+          ${r.ambiguous ? `<span class="tag warn">ambiguous</span>` : ""}
+          ${r.guardrail_applied ? `<span class="tag err">guardrail</span>` : ""}
+          <div class="small">${esc(r.outcome_evidence || r.relevance_reason || "")}</div></td>` : ""}
       <td>${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">Open ↗</a>` : "—"}</td>
     </tr>`).join("") + `</tbody></table></div>` +
       (recs.length > n ? `<p class="small">Showing ${n} of ${fmt(recs.length)} matching records. Use the Evidence tab or search to explore more.</p>` : "");
@@ -310,30 +392,31 @@
   }
 
   function renderOverview(recs) {
-    const opp = opportunityMatrix(recs);
-    const completed = recs.filter((r) => /complet|settled|paid/i.test(r.settlement_stage || ""));
-    const top = opp[0];
-    const delay = topCounts(recs.filter((r) => r.why_settlement_delayed), "why_settlement_delayed", 1)[0];
-    const method = topCounts(recs, "settlement_method", 1)[0];
+    const o = opportunityMatrix(recs);
+    const s = o.summary;
+    const top = o.ranked[0];
+    const relRecs = recs.filter((r) => r.relevant === true);
+    const delay = topCounts(relRecs.filter((r) => r.why_settlement_delayed), "why_settlement_delayed", 1)[0];
+    const method = topCounts(relRecs, "settlement_method", 1)[0];
     return `
       <h2>Overview</h2>
-      <p class="sub">What the evidence says across ${fmt(recs.length)} filtered records — identified, quantified and compared against the business metric.</p>
+      <p class="sub">What the evidence says across ${fmt(recs.length)} filtered records — strict relevance filtering, success vs delay separation, and prioritisation against the 7-day settlement metric.</p>
       <div class="cards">
-        <div class="card"><div class="n">${fmt(recs.length)}</div><div class="t">Records in view</div><div class="d">${fmt(DATA.records.filter((r) => r.analyzed).length)} of ${fmt(DATA.records.length)} analyzed overall</div></div>
-        <div class="card"><div class="n">${pct(completed.length, recs.length)}</div><div class="t">Completed / settled signals</div><div class="d">${fmt(completed.length)} records explicitly mention completion</div></div>
-        <div class="card"><div class="n">${fmt(opp.length)}</div><div class="t">Recurring problem themes</div><div class="d">Tracked across ${new Set(recs.map((r) => r.source)).size} sources</div></div>
-        <div class="card"><div class="n">${top ? esc(top.problem) : "—"}</div><div class="t">Top opportunity area</div><div class="d">${top ? `${fmt(top.frequency)} mentions · ${top.sources} source(s) · priority ${top.priority_score}` : "No classified themes"}</div></div>
+        <div class="card"><div class="n">${fmt(relRecs.length)}</div><div class="t">Relevant shared-expense records</div><div class="d">of ${fmt(recs.length)} collected; ${fmt(recs.length - relRecs.length)} generic payment/app complaints excluded</div></div>
+        <div class="card"><div class="n">${s.within_7d_rate == null ? "n/a" : s.within_7d_rate + "%"}</div><div class="t">7-day settlement completion</div><div class="d">${fmt(s.within_7d)} within 7 days ÷ ${fmt(s.outcome_known)} with known outcome; ${fmt(s.unknown)} unknown timing excluded</div></div>
+        <div class="card"><div class="n">${fmt(o.ranked.length)}</div><div class="t">Recurring problem themes</div><div class="d">Scored by 7-day delay lift, frequency, recency &amp; source coverage</div></div>
+        <div class="card"><div class="n">${top ? esc(top.problem) : "—"}</div><div class="t">Top opportunity area</div><div class="d">${top ? `${fmt(top.frequency)} mentions · delay lift ${top.delay_lift_pp >= 0 ? "+" : ""}${top.delay_lift_pp} pp · priority ${top.priority_score}` : "No classified themes"}</div></div>
       </div>
-      ${top ? `<div class="callout blue"><b>Top opportunity:</b> Solve <b>${esc(top.problem)}</b> first — it appears ${fmt(top.frequency)} times across ${top.sources} source(s). Suggested direction: ${esc(top.sample_opportunity || "See Opportunities tab for evidence.")}</div>` : ""}
+      ${top ? `<div class="callout blue"><b>Top opportunity (7-day metric):</b> Solve <b>${esc(top.problem)}</b> first — ${fmt(top.frequency)} mentions across ${top.sources} source(s), delay rate ${top.delay_rate_pct}%. Allowed direction: ${esc(top.sample_opportunity || "See Opportunities tab.")} <i>No automated reminders, incentives or UPI/payment changes.</i></div>` : ""}
       <div class="two-col">
-        <div><h3>Where the data comes from</h3>${barChart(SOURCE_ORDER.filter((s) => recs.some((r) => r.source === s)).map((s) => [srcLabel(s), recs.filter((r) => r.source === s).length]), recs.length)}</div>
-        <div><h3>Settlement journey (stage funnel)</h3>${stageFunnel(recs)}</div>
+        <div><h3>Where the data comes from</h3>${barChart(SOURCE_ORDER.filter((src) => recs.some((r) => r.source === src)).map((src) => [srcLabel(src), recs.filter((r) => r.source === src).length]), recs.length)}</div>
+        <div><h3>Settlement journey (stage funnel)</h3>${stageFunnel(relRecs)}</div>
       </div>
       <div class="two-col">
-        <div><h3>Recurring problems</h3>${barChart(topCounts(recs, "problems", 10), recs.length)}</div>
-        <div><h3>How settlements happen</h3>${barChart(topCounts(recs, "settlement_method", 8), recs.length, true)}</div>
+        <div><h3>Recurring problems (relevant records)</h3>${barChart(topCounts(relRecs, "problems", 10), relRecs.length)}</div>
+        <div><h3>How settlements happen</h3>${barChart(topCounts(relRecs, "settlement_method", 8), relRecs.length, true)}</div>
       </div>
-      <div class="callout amber"><b>Key signals:</b> most frequent delay reason — <b>${delay ? esc(delay[0].slice(0, 160)) : "not specified"}</b>; most common settlement method — <b>${method ? esc(method[0]) : "not specified"}</b>. Read these alongside the “What works” tab, since public complaints over-represent unresolved dues while quiet successes leave little trace.</div>
+      <div class="callout amber"><b>Key signals:</b> most frequent delay reason — <b>${delay ? esc(delay[0].slice(0, 160)) : "not specified"}</b>; most common settlement method — <b>${method ? esc(method[0]) : "not specified"}</b>. ${esc(DATA.bias_note || "Public complaints over-represent unresolved dues while quiet successes leave little trace.")}</div>
     `;
   }
 
@@ -348,9 +431,10 @@
   }
 
   function renderDelays(recs) {
-    const delayed = recs.filter((r) => (r.why_settlement_delayed && r.why_settlement_delayed.toLowerCase() !== "none") || !/complet|settled/i.test(r.settlement_stage || ""));
+    const rel = recs.filter((r) => r.relevant === true);
+    const delayed = rel.filter((r) => r.settlement_outcome === "delayed");
     const reasons = new Map();
-    for (const r of recs) {
+    for (const r of delayed) {
       const txt = r.why_settlement_delayed || "";
       for (const part of txt.split(/[;,]/).map((x) => x.trim().toLowerCase()).filter(Boolean)) {
         reasons.set(part, (reasons.get(part) || 0) + 1);
@@ -358,43 +442,91 @@
     }
     const topReasons = [...reasons.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
     return `<h2>Why settlements get delayed</h2>
-      <p class="sub">From adding an expense → requesting → promising → initiating → completing. Compare with “What works” to see why some settle in days and others stay open for months.</p>
-      <h3>Settlement journey</h3>${stageFunnel(recs)}
-      <h3>Delay reasons (from extracted fields)</h3>${barChart(topReasons, recs.length)}
-      <h3>Top problems reported</h3>${barChart(topCounts(recs, "problems", 10), recs.length)}
-      <h3>Evidence: where money got stuck</h3>${evidenceTable(delayed, 25, { stage: true, delay: true })}
-      <p class="small">Showing first 25 of ${fmt(delayed.length)} relevant records.</p>`;
+      <p class="sub">Delayed/open outcomes are separated from successful settlements and from records with unknown 7-day timing. Compare with “What works”.</p>
+      <h3>Settlement journey (relevant records)</h3>${stageFunnel(rel)}
+      <h3>Delay reasons (from extracted fields)</h3>${barChart(topReasons, delayed.length)}
+      <h3>Top problems reported</h3>${barChart(topCounts(rel, "problems", 10), rel.length)}
+      <h3>Evidence: where money got stuck (${fmt(delayed.length)} delayed records)</h3>${evidenceTable(delayed, 25, { stage: true, delay: true, confidence: true })}
+      <p class="small">Showing first 25 of ${fmt(delayed.length)} delayed records.</p>`;
   }
 
   function renderWorks(recs) {
-    const done = recs.filter((r) => /complet|settled|paid|within 7 days/i.test(r.settlement_stage || "") || /within 7 days|settled in|paid immediately|settled quickly/i.test(r.what_actually_happened || ""));
-    return `<h2>What helps people settle faster</h2>
-      <p class="sub">Explicitly tracks smooth / quietly-settled expenses so the view is not dominated by complaints.</p>
-      <div class="callout green"><b>${fmt(done.length)} of ${fmt(recs.length)} records (${pct(done.length, recs.length)}) show successful or quick settlement signals.</b> These come heavily from the survey, which captures self-reported normal behaviour that public reviews rarely mention.</div>
+    const rel = recs.filter((r) => r.relevant === true);
+    const done = rel.filter((r) => r.settlement_outcome === "within_7d");
+    const known = rel.filter((r) => r.settlement_outcome === "within_7d" || r.settlement_outcome === "delayed");
+    return `<h2>What helps people settle faster (within 7 days)</h2>
+      <p class="sub">Explicit 7-day success evidence separated from delayed outcomes to counter complaint over-representation.</p>
+      <div class="callout green"><b>${fmt(done.length)} of ${fmt(known.length)} relevant records with known timing (${pct(done.length, known.length)}) settled within 7 days.</b> ${fmt(rel.length - known.length)} records do not state 7-day timing and are excluded from this denominator. These successes come largely from the survey, which captures normal behaviour that public reviews rarely mention.</div>
       <div class="two-col">
         <div><h3>Methods used in successful settlements</h3>${barChart(topCounts(done, "settlement_method", 8), done.length, true)}</div>
         <div><h3>Workarounds people use</h3>${barChart(topCounts(done, "workaround_used", 8), done.length, true)}</div>
       </div>
-      <h3>Evidence: settlements that worked</h3>${evidenceTable(done, 25, { stage: true })}
+      <h3>Evidence: settlements that worked</h3>${evidenceTable(done, 25, { stage: true, confidence: true })}
       <p class="small">Showing first 25 of ${fmt(done.length)} successful-settlement records.</p>`;
   }
 
   function renderOpportunities(recs) {
-    const opp = opportunityMatrix(recs);
+    const o = opportunityMatrix(recs);
+    const opp = o.ranked;
+    const s = o.summary;
     const top = opp[0];
-    return `<h2>Best product opportunities (prioritized)</h2>
-      <p class="sub">Goes beyond sentiment: problems are identified, quantified and compared against the business metric.</p>
-      <div class="callout blue"><b>Business metric (target):</b> <i>Settlement completion rate / time-to-settle</i> for shared expenses — reduce delayed or stuck settlements.<br/>
-      <b>Priority score</b> = 0.5 × frequency + 0.3 × recency + 0.2 × source coverage (directional evidence, not a representative sample).</div>
-      ${top ? `<div class="callout green"><b>Top opportunity:</b> Solve <b>${esc(top.problem)}</b> first — ${fmt(top.frequency)} mentions across ${top.sources} source(s). Suggested direction: ${esc(top.sample_opportunity || "See examples below.")}</div>` : `<p class="empty">No classified problems yet for the selected filters.</p>`}
+    const bySrc = Object.entries(s.by_source || {}).map(([src, v]) => [srcLabel(src), `${v.within_7d_rate == null ? "n/a" : v.within_7d_rate + "%"} (${v.within_7d}/${v.known_outcome})`]);
+    return `<h2>Which problems to solve first (7-day settlement metric)</h2>
+      <p class="sub">Ranked by impact on the share of shared expenses settled within 7 days — prohibited solutions excluded.</p>
+      <div class="callout blue"><b>Business metric:</b> <i>7-day settlement completion rate</i> = % of relevant shared expenses settled within 7 days (${s.within_7d_rate == null ? "n/a" : s.within_7d_rate + "%"}; ${fmt(s.within_7d)} within 7 days ÷ ${fmt(s.outcome_known)} with known timing; ${fmt(s.unknown)} unknown excluded).<br/>
+      <b>Priority score</b> = (0.40 × frequency + 0.30 × 7-day delay lift + 0.15 × recency + 0.15 × source coverage) × average confidence.<br/>
+      <b>Guardrails:</b> <i>automated reminders, monetary incentives, and UPI/payment functionality changes are excluded</i>. Only balance clarity, reconciliation, trust, social comfort and user-controlled summaries are allowed. Guardrail rewrites applied in view: <b>${fmt(o.guardrailFixes)}</b>.</div>
+      <h3>7-day completion by source (outcome-availability bias)</h3>
+      <div class="table-wrap"><table><thead><tr><th>Source</th><th>7-day completion (known outcomes)</th></tr></thead><tbody>
+        ${bySrc.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("") || `<tr><td colspan="2">No relevant records in view.</td></tr>`}
+      </tbody></table></div>
+      ${top ? `<div class="callout green"><b>Top opportunity:</b> Solve <b>${esc(top.problem)}</b> first — priority ${top.priority_score}, ${fmt(top.frequency)} mentions across ${top.sources} source(s), delay rate ${top.delay_rate_pct}% (${top.delay_lift_pp >= 0 ? "+" : ""}${top.delay_lift_pp} pp vs baseline). Allowed direction: ${esc(top.sample_opportunity || "See examples below.")}</div>` : `<p class="empty">No classified problems yet for the selected filters.</p>`}
       <div class="table-wrap"><table><thead><tr>
-        <th>Problem theme</th><th class="num">Priority (0–1)</th><th class="num">How often seen</th><th class="num">Sources covered</th><th>Product idea</th><th>Example user quote</th>
-      </tr></thead><tbody>` + opp.map((o) => `<tr>
-        <td><b>${esc(o.problem)}</b></td><td class="num">${o.priority_score}</td><td class="num">${fmt(o.frequency)}</td><td class="num">${o.sources}</td>
-        <td>${esc(o.sample_opportunity || "—")}</td><td class="quote">${esc(o.sample_quote || "—")}</td>
+        <th>Problem theme</th><th class="num">Priority (0–1)</th><th class="num">Mentions</th><th class="num">Delayed</th><th class="num">Delay rate %</th><th class="num">Delay lift (pp)</th><th class="num">Sources</th><th class="num">Conf.</th><th>Allowed product direction</th><th>Example user quote</th>
+      </tr></thead><tbody>` + opp.map((x) => `<tr>
+        <td><b>${esc(x.problem)}</b></td><td class="num">${x.priority_score}</td><td class="num">${fmt(x.frequency)}</td>
+        <td class="num">${fmt(x.delayed_mentions)}</td><td class="num">${x.delay_rate_pct}</td><td class="num">${x.delay_lift_pp >= 0 ? "+" : ""}${x.delay_lift_pp}</td>
+        <td class="num">${x.sources}</td><td class="num">${x.avg_confidence}</td>
+        <td>${esc(x.sample_opportunity || "—")}</td><td class="quote">${esc(x.sample_quote || "—")}</td>
       </tr>`).join("") + `</tbody></table></div>
-      <h3>Opportunity matrix (frequency vs source coverage; bubble size = recency)</h3>${scatterSVG(opp)}
-      <div class="callout amber"><b>Why these themes are credible:</b> ranked by frequency + recency + cross-source coverage rather than volume from one noisy channel; every row is backed by the original quote in the Evidence tab.</div>`;
+      <h3>Opportunity matrix (mentions vs 7-day delay lift; bubble size = source coverage)</h3>${scatterSVG(opp)}
+      <div class="callout amber"><b>Why these themes are credible:</b> ranked by 7-day delay lift, frequency, recency and cross-source coverage rather than volume from one noisy channel; every row is backed by the original quote in the Evidence tab.</div>`;
+  }
+
+  function renderValidation() {
+    const g = DATA.golden_evaluation;
+    const errs = (DATA.golden_error_log && DATA.golden_error_log.errors) || [];
+    if (!g) return `<h2>AI validation</h2><p class="empty">Validation report not included in this snapshot.</p>`;
+    const a = g.agreement_percent || {};
+    return `<h2>AI validation against 20 manually labelled records</h2>
+      <p class="sub">Human labels assigned from the verbatim text; AI predictions compared field-by-field (${esc(g.analysis_mode || "rule_based_fallback")}).</p>
+      <div class="cards">
+        <div class="card"><div class="n">${a.relevant}%</div><div class="t">Relevance agreement</div><div class="d">${g.agreement_counts.relevant} / ${g.total_records}</div></div>
+        <div class="card"><div class="n">${a.outcome}%</div><div class="t">7-day outcome agreement</div><div class="d">${g.agreement_counts.outcome} / ${g.total_records}</div></div>
+        <div class="card"><div class="n">${a.primary_problem}%</div><div class="t">Primary problem agreement</div><div class="d">${g.agreement_counts.primary_problem} / ${g.total_records}</div></div>
+        <div class="card"><div class="n">${a.guardrail}%</div><div class="t">Guardrail agreement</div><div class="d">${g.agreement_counts.guardrail} / ${g.total_records}</div></div>
+        <div class="card"><div class="n">${a.overall}%</div><div class="t">Overall exact agreement</div><div class="d">${g.agreement_counts.overall} / ${g.total_records}</div></div>
+      </div>
+      <h3>Documented incorrect AI insights &amp; corrections</h3>
+      ${errs.map((e) => `<div class="evidence-card">
+        <div class="head"><span class="tag err">${esc(e.id)}</span><span class="tag blue">${esc(e.golden_id)}</span><span class="tag">${esc(e.source)}</span></div>
+        <div class="q">${esc(e.record_excerpt)}</div>
+        <div class="meta"><div><b>Incorrect AI insight:</b> ${esc(e.incorrect_ai_insight)}</div>
+          <div><b>Human label:</b> ${esc(e.human_label)}</div>
+          <div><b>Why it was wrong:</b> ${esc(e.why_it_was_wrong)}</div>
+          <div><b>Correction applied:</b> ${esc(e.correction_applied)}</div>
+          <div><b>Verified after fix:</b> ${esc(e.verified_after_correction)}</div></div>
+      </div>`).join("")}
+      <h3>Per-record comparison (AI vs human)</h3>
+      <div class="table-wrap"><table><thead><tr><th>ID</th><th>Source</th><th>Human relevant</th><th>AI relevant</th><th>Human outcome</th><th>AI outcome</th><th>Human problem</th><th>AI problem</th><th>Match</th></tr></thead><tbody>
+      ${(g.rows || []).map((r) => `<tr>
+        <td>${esc(r.id)}</td><td>${esc(r.source)}</td>
+        <td>${r.human.relevant}</td><td>${r.ai.relevant}</td>
+        <td>${esc(r.human.settlement_outcome)}</td><td>${esc(r.ai.settlement_outcome)}</td>
+        <td>${esc((r.human.problems || [])[0] || "None")}</td><td>${esc((r.ai.problems || [])[0] || "None")}</td>
+        <td><span class="tag ${r.agreement.overall ? "ok" : "err"}">${r.agreement.overall ? "match" : "mismatch"}</span></td>
+      </tr>`).join("")}
+      </tbody></table></div>`;
   }
 
   function renderEvidence(recs) {
@@ -402,9 +534,9 @@
     const pages = Math.max(1, Math.ceil(recs.length / per));
     state.evidencePage = Math.min(state.evidencePage, pages);
     const slice = recs.slice((state.evidencePage - 1) * per, state.evidencePage * per);
-    return `<h2>AI Evidence Log — what users actually said</h2>
-      <p class="sub">Every insight is auditable: original quote, source link, extracted classification, confidence and analysis status. ${fmt(recs.length)} matching records.</p>
-      ${evidenceTable(slice, per, { confidence: true, stage: true, delay: true, idea: true })}
+    return `<h2>AI Evidence Log — auditable insights</h2>
+      <p class="sub">Every row shows the source link, original verbatim quote, extracted insight, timestamp, confidence and validation result. ${fmt(recs.length)} matching records.</p>
+      ${evidenceTable(slice, per, { confidence: true, stage: true, delay: true, insight: true })}
       <div class="pager">
         <button class="btn" id="prevPage" ${state.evidencePage <= 1 ? "disabled" : ""}>← Previous</button>
         <span>Page ${state.evidencePage} of ${pages}</span>
@@ -415,10 +547,14 @@
   function renderOps() {
     const rows = DATA.sync_state || [];
     const configured = rows.filter((s) => s.last_status === "success").map((s) => s.source_label);
+    const failed = rows.filter((s) => s.last_status === "failed");
+    const modes = [...new Set((DATA.records || []).map((r) => r.analysis_mode).filter(Boolean))];
     return `<h2>Source freshness &amp; sync health</h2>
       <p class="sub">Only permitted APIs / public endpoints and user-consented Form access are used. Missing or restricted sources are shown with their error.</p>
       <div class="callout blue"><b>Available sources:</b> ${configured.length ? esc(configured.join(", ")) : "none yet"}<br/>
-      <b>Unavailable / restricted:</b> Reddit official API credentials and OpenAI API key are not configured locally; other social platforms (X/Instagram/Facebook/WhatsApp) require official/authorized API access and are not scraped.</div>
+      <b>Unavailable / restricted:</b> ${failed.length ? esc(failed.map((s) => `${s.source_label} (${s.last_error || "not configured"})`).join("; ")) : "none reported"};
+        other social platforms (X/Instagram/Facebook/WhatsApp) require official/authorized API access and are not scraped.<br/>
+      <b>Analysis mode in this snapshot:</b> ${esc(modes.join(", ") || "unknown")} (OpenAI live analysis requires a configured API key).</div>
       <div class="table-wrap"><table><thead><tr>
         <th>Source</th><th>Status</th><th>Last success</th><th>Last sync</th><th class="num">Records</th><th>Error / note</th>
       </tr></thead><tbody>` + rows.map((s) => `<tr>
@@ -448,6 +584,7 @@
       case "delays": el.innerHTML = renderDelays(recs); break;
       case "works": el.innerHTML = renderWorks(recs); break;
       case "opportunities": el.innerHTML = renderOpportunities(recs); break;
+      case "validation": el.innerHTML = renderValidation(); break;
       case "evidence": el.innerHTML = renderEvidence(recs); break;
       case "ops": el.innerHTML = renderOps(); break;
     }

@@ -1,14 +1,16 @@
 """
-Deterministic keyword-based fallback analyzer (offline prototype mode).
+Deterministic fallback analyzer (used ONLY when OpenAI is unavailable or errors).
 
-Used ONLY when OpenAI API is unavailable or returns an error, so the local
-prototype still demonstrates classifications, insights, and evidence extraction.
-When a valid OPENAI_API_KEY is configured, the OpenAI engine always takes priority.
+Now gated by strict shared-expense relevance, 7-day outcome detection and
+solution guardrails so fallback outputs match the quality rules of the LLM path.
 """
 from __future__ import annotations
 
 import re
 from typing import Any, Dict, List
+
+from .guardrails import ALLOWED_DIRECTIONS, sanitize_opportunity
+from .relevance import check_relevance, detect_settlement_outcome
 
 KEYWORDS: Dict[str, List[str]] = {
     "group_type": {
@@ -42,114 +44,118 @@ KEYWORDS: Dict[str, List[str]] = {
         "Balance tracker": ["balance", "track", "splitwise", "ledger", "excel", "sheet", "who owes"],
     },
     "problems": {
-        "Forgetfulness": ["forgot", "forget", "slipped my mind", "missed", "remember later", "forgot to pay"],
-        "Awkward reminders": ["awkward", "embarrassing", " hesitate", "hesitate", "don't want to ask", "shy", "uncomfortable", "reminding feels", "guilt"],
+        "App limitations & ads": ["paywall", "subscription", "daily limit", "entry limit", "ads", "limited free", "rate limit", "asking for money"],
+        "Forgetfulness": ["forgot", "forget", "slipped my mind", "missed", "remember later", "forgot to pay", "it got buried",
+                          "waiting to adjust", "settle later", "didn’t follow up", "didn't follow up", "follow up"],
+        "Awkward reminders": ["awkward", "embarrassing", "hesitate", "don't want to ask", "shy", "uncomfortable", "reminding feels", "guilt", "akward"],
         "Lack of trust": ["trust", "doubt", "suspicious", "dishonest", "not returning", "ghosting", "avoiding"],
-        "Incorrect balances": ["wrong amount", "incorrect", "calculate", "calculation", "miscalculat", "math", "balance mismatch", "extra", "less"],
-        "Payment friction": ["upi failed", "transaction failed", "pending", "bounced", "failed", "unable to pay", "bank", "limit", "qr", "declined"],
-        "Disputes": ["argued", "argument", "dispute", "fight", "disagree", "confused about", "who paid", "receipt"],
+        "Incorrect balances": ["wrong amount", "incorrect", "calculate", "calculation", "miscalculat", "math", "balance mismatch", "wrong balance", "shows pending", "lose track"],
+        "Payment friction": ["upi failed", "transaction failed", "payment pending", "bounced", "failed", "unable to pay", "declined", "hisaab atak", "atak gaya"],
+        "Disputes": ["argued", "argument", "dispute", "fight", "disagree", "confused about", "who paid what"],
         "Hidden charges": ["hidden", "extra charge", "service fee", "convenience fee", "gst"],
     },
 }
 
-RELEVANCE_TERMS = [
-    "split", "expense", "settle", "owed", "owe", "dues", "due", "money back", "paid back",
-    "reimburse", "bill", "upi", "splitwise", "gpay", "phonepe", "rent", "balanced", "balance",
-    "remind", "payer", "trip fund", "collect money", "shared", "roommate", "flatmate",
-]
-
 
 def _detect(text_l: str, mapping: Dict[str, List[str]]) -> List[str]:
-    out = []
-    for label, terms in mapping.items():
-        if any(term in text_l for term in terms):
-            out.append(label)
-    return out
+    return [label for label, terms in mapping.items() if any(term in text_l for term in terms)]
 
 
 def analyze_rule_based(text: str, meta: Dict[str, Any], reason: str = "") -> Dict[str, Any]:
     full = f"{meta.get('title', '')} {text or ''}"
     low = full.lower()
-    relevant = any(t in low for t in RELEVANCE_TERMS)
+    relevant, rel_reason, rel_details = check_relevance(text, meta.get("source", ""), meta.get("title", ""))
 
-    group_types = _detect(low, KEYWORDS["group_type"])
-    expense_types = _detect(low, KEYWORDS["expense_type"])
-    methods = _detect(low, KEYWORDS["settlement_method"])
-    roles = _detect(low, KEYWORDS["user_role"])
-    problems = _detect(low, KEYWORDS["problems"])
+    group_types = _detect(low, KEYWORDS["group_type"]) if relevant else []
+    expense_types = _detect(low, KEYWORDS["expense_type"]) if relevant else []
+    methods = _detect(low, KEYWORDS["settlement_method"]) if relevant else []
+    roles = _detect(low, KEYWORDS["user_role"]) if relevant else []
+    problems = _detect(low, KEYWORDS["problems"]) if relevant else (
+        ["App limitations & ads"] if "App subscription/ads/entry-limit complaint" in rel_reason else []
+    )
 
-    if "settled" in low or "paid back" in low or "cleared" in low or "completed" in low:
-        stage = "Completed"
-    elif "marked as settled" in low or "marked settled" in low:
-        stage = "Marked settled"
-    elif "initiated" in low or "sent money" in low or "transferred" in low:
-        stage = "Initiated"
-    elif "promised" in low or "will pay" in low or "tomorrow" in low or "next week" in low:
-        stage = "Promised"
-    elif "remind" in low or "request" in low or "ask" in low or "due" in low:
-        stage = "Requested"
-    elif "added" in low or "split" in low:
-        stage = "Added"
-    else:
-        stage = "Unknown"
+    stage = "Unknown"
+    if relevant:
+        if "marked as settled" in low or "marked settled" in low:
+            stage = "Marked settled"
+        elif "settled" in low or "paid back" in low or "cleared" in low or "completed" in low:
+            stage = "Completed"
+        elif "initiated" in low or "sent money" in low or "transferred" in low:
+            stage = "Initiated"
+        elif "promised" in low or "will pay" in low or "tomorrow" in low or "next week" in low:
+            stage = "Promised"
+        elif "remind" in low or "request" in low or "ask" in low or "due" in low:
+            stage = "Requested"
+        elif "added" in low or "split" in low:
+            stage = "Added"
 
-    if "failed" in low or "pending" in low or "owed" in low or "frustrat" in low or "annoy" in low or "1 star" in low or "2 star" in low:
+    outcome, outcome_ev = detect_settlement_outcome(full, stage) if relevant else ("unknown", "")
+
+    if not relevant:
+        sentiment = "neutral"
+    elif "failed" in low or "pending" in low or "owed" in low or "frustrat" in low or "annoy" in low or "1 star" in low or "2 star" in low:
         sentiment = "negative"
     elif "settled" in low or "easy" in low or "smooth" in low or "great" in low or "5 star" in low or "love" in low:
         sentiment = "positive"
     else:
         sentiment = "neutral"
 
-    # Pull first meaningful sentence as evidence quote
     sentences = re.split(r"(?<=[.!?])\s+|\n", (text or "").strip())
     quote = next((s.strip()[:280] for s in sentences if len(s.strip()) > 25), (text or "")[:280])
 
     delay_causes = []
-    if "Forgetfulness" in problems:
-        delay_causes.append("people forgot to pay")
-    if "Awkward reminders" in problems:
-        delay_causes.append("reluctance to send awkward reminders")
-    if "Payment friction" in problems:
-        delay_causes.append("UPI/payment failure or friction")
-    if "Incorrect balances" in problems:
-        delay_causes.append("unclear or incorrect balance calculations")
-    if "Lack of trust" in problems:
-        delay_causes.append("trust/avoidance issues")
-    if "Disputes" in problems:
-        delay_causes.append("disagreement over who paid what")
+    if relevant:
+        if "Forgetfulness" in problems:
+            delay_causes.append("people forgot to pay")
+        if "Awkward reminders" in problems:
+            delay_causes.append("reluctance to send awkward reminders")
+        if "Payment friction" in problems:
+            delay_causes.append("payment failure or friction recorded against the shared balance")
+        if "Incorrect balances" in problems:
+            delay_causes.append("unclear or incorrect balance calculations")
+        if "Lack of trust" in problems:
+            delay_causes.append("trust/avoidance issues")
+        if "Disputes" in problems:
+            delay_causes.append("disagreement over who paid what")
 
     opportunity = ""
+    guardrail_reasons: List[str] = []
     if relevant:
-        if "Awkward reminders" in problems or "Forgetfulness" in problems:
-            opportunity = "Automated, socially comfortable nudges with UPI deep-link settlement and due-date tracking"
-        elif "Payment friction" in problems:
-            opportunity = "One-tap UPI settlement with automatic retry/failure recovery and payment status confirmation"
-        elif "Incorrect balances" in problems or "Disputes" in problems:
-            opportunity = "Auto-reconciled shared ledger with receipt/bill OCR and transparent per-person breakdown"
-        elif "Lack of trust" in problems:
-            opportunity = "Escrow-style trip/group wallet or verified settlement commitments with gentle accountability"
-        else:
-            opportunity = "Shared expense tracker tailored to Indian group settlement habits (UPI-first, WhatsApp-friendly)"
+        primary = problems[0] if problems else "Other"
+        raw_idea = ALLOWED_DIRECTIONS.get(primary, ALLOWED_DIRECTIONS["Other"])
+        opportunity, guardrail_reasons = sanitize_opportunity(raw_idea, primary)
+
+    ambiguous = bool(relevant and (rel_details.get("ambiguous", False) or (not problems and stage == "Unknown")))
+    confidence = 0.0 if not relevant else (0.42 if ambiguous else (0.78 if meta.get("source") == "google_form" else 0.62))
 
     return {
         "relevant": relevant,
-        "relevance_reason": "Local rule-based classification" + (f" ({reason})" if reason else ""),
+        "relevance_reason": rel_reason + (f" | fallback: {reason[:120]}" if reason else ""),
+        "relevance_confidence": confidence,
+        "ambiguous": ambiguous,
+        "ambiguity_reason": "Insufficient or conflicting shared-expense evidence" if ambiguous else "",
         "language": "en",
-        "analysis_mode": "rule_based",
+        "analysis_mode": "rule_based_fallback",
         "group_type": group_types,
         "expense_type": expense_types,
         "settlement_stage": stage,
         "settlement_method": methods,
         "user_role": roles,
         "problems": problems,
+        "settlement_outcome": outcome,
+        "outcome_evidence": outcome_ev,
         "what_happened": quote if relevant else "",
-        "what_user_expected": "Expenses to be tracked and settled smoothly" if relevant else "",
-        "what_actually_happened": "Settlement friction or delay reported" if (relevant and problems) else "",
-        "why_settlement_delayed": "; ".join(delay_causes),
-        "workaround_used": "WhatsApp reminders / manual tracking / Splitwise" if relevant else "",
+        "what_user_expected": "Shared expenses tracked and settled within 7 days" if relevant else "",
+        "what_actually_happened": ("Settlement completed within 7 days" if outcome == "within_7d" else
+                                   "Settlement delayed or still open" if outcome == "delayed" else
+                                   "Settlement friction reported" if (relevant and problems) else "") if relevant else "",
+        "why_settlement_delayed": "; ".join(delay_causes) if outcome == "delayed" or delay_causes else "",
+        "workaround_used": "WhatsApp/group chat reminders or manual tracking" if relevant and problems else "",
         "product_opportunity": opportunity,
+        "guardrail_applied": bool(guardrail_reasons),
+        "guardrail_reasons": guardrail_reasons,
         "india_context_notes": "UPI-first settlement context (GPay/PhonePe); informal group reminders" if relevant else "",
         "sentiment": sentiment,
-        "confidence": 0.55 if relevant else 0.2,
-        "evidence_quote": quote,
+        "confidence": round(confidence, 2),
+        "evidence_quote": quote if relevant else "",
     }

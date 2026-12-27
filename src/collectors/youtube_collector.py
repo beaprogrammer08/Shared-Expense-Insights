@@ -20,7 +20,8 @@ from typing import List
 
 from googleapiclient.discovery import build
 
-from ..config import YOUTUBE_API_KEY, YOUTUBE_QUERIES
+from ..analysis.relevance import check_relevance
+from ..config import YOUTUBE_API_KEY, YOUTUBE_EXCLUDED_TERMS, YOUTUBE_QUERIES
 from ..db import get_db, get_cursor, update_sync_state, upsert_record, count_records, utcnow
 from ..utils import clean_text, json_dumps, safe_dt
 
@@ -65,15 +66,23 @@ class YouTubeCollector:
                         snippet = item.get("snippet", {})
                         title = clean_text(snippet.get("title", ""), 500)
                         desc = clean_text(snippet.get("description", ""), 4000)
+                        full = f"{title}\n\n{desc}"
+                        blob = f"{title} {desc} {query}".lower()
+                        if any(term in blob for term in YOUTUBE_EXCLUDED_TERMS):
+                            continue
+                        rel, rel_reason, _ = check_relevance(desc, self.source, title)
+                        if not rel:
+                            continue
                         published = snippet.get("publishedAt")
                         url = f"https://www.youtube.com/watch?v={vid}"
-                        raw = {"query": query, "channel": snippet.get("channelTitle"), "publishedAt": published}
+                        raw = {"query": query, "channel": snippet.get("channelTitle"),
+                               "publishedAt": published, "relevance_reason": rel_reason}
                         ok = upsert_record(
                             db, source=self.source, source_id=f"video_{vid}",
                             source_url=url,
                             author=clean_text(snippet.get("channelTitle", ""), 200),
                             title=title,
-                            content=f"{title}\n\n{desc}",
+                            content=full,
                             created_at_source=safe_dt(published),
                             raw_json=json_dumps(raw),
                         )

@@ -37,7 +37,9 @@ def load_records() -> pd.DataFrame:
     for col in ["relevant", "group_type", "expense_type", "settlement_stage", "settlement_method",
                 "user_role", "problems", "what_happened", "what_user_expected", "what_actually_happened",
                 "why_settlement_delayed", "workaround_used", "product_opportunity", "sentiment",
-                "confidence", "evidence_quote", "india_context_notes", "relevance_reason", "analysis_mode"]:
+                "confidence", "evidence_quote", "india_context_notes", "relevance_reason", "analysis_mode",
+                "relevance_confidence", "ambiguous", "ambiguity_reason", "settlement_outcome",
+                "outcome_evidence", "guardrail_applied", "guardrail_reasons"]:
         if col in a.columns:
             df[col] = a[col]
         else:

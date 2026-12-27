@@ -1,0 +1,38 @@
+{
+  "description": "Documented incorrect AI insights found during manual validation against the 20-record golden dataset, with the exact correction applied and post-correction verification.",
+  "errors": [
+    {
+      "id": "ERR-01",
+      "golden_id": "G02",
+      "source": "google_form",
+      "record_excerpt": "Q10. Current status of this expense for everyone involved?: Fully settled after 7 days | Q11. ... Waiting to adjust against a future expense (“we’ll settle later”)",
+      "incorrect_ai_insight": "settlement_outcome = within_7d (confidence 0.78), problems = []",
+      "human_label": "settlement_outcome = delayed, problems = [Forgetfulness]",
+      "why_it_was_wrong": "The naive 7-day regex matched the 'within 7 days' phrasing inside Q11 ('If not fully settled within 7 days') even though Q10 clearly said 'Fully settled after 7 days'. This overstates the 7-day settlement completion rate.",
+      "correction_applied": "In src/analysis/relevance.py detect_settlement_outcome(), isolate the Q10 answer only (split at the next Qxx code), evaluate 'fully settled after 7 days' before within-7-day patterns, and ignore conditional Q11 wording.",
+      "verified_after_correction": "settlement_outcome = delayed, outcome_evidence = 'Fully settled after 7 days'"
+    },
+    {
+      "id": "ERR-02",
+      "golden_id": "G08 / G10",
+      "source": "play_store / app_store",
+      "record_excerpt": "Used to be good now super limited behind a paywall. You can't add more than 3 expenses per day... / Daily expenses limit sucks ... after 4 expenses today it shows that I have reached the limit of adding expenses.",
+      "incorrect_ai_insight": "relevant = true, problems = [Payment friction], implying delayed group settlement caused by payment friction.",
+      "human_label": "relevant = false (out of scope for shared-expense settlement insights); descriptive tag = App limitations & ads",
+      "why_it_was_wrong": "The word 'expenses' and the app name 'Splitwise' triggered a group-context hit, so a subscription/daily-entry-limit complaint was mistaken for settlement friction. This inflated 'Payment friction' to the #1 opportunity.",
+      "correction_applied": "Added the APP_BUSINESS relevance gate in src/analysis/relevance.py (subscription, paywall, ads, daily/entry limits), tightened rule_based.py payment-friction keywords to actual failed/pending transfers, and added an 'App limitations & ads' descriptive tag that is excluded from shared-expense opportunity ranking.",
+      "verified_after_correction": "relevant = false, problems = [App limitations & ads]; 'Payment friction' rank dropped from #1 (64 mentions) to outside the top opportunities."
+    },
+    {
+      "id": "ERR-03",
+      "golden_id": "G13",
+      "source": "youtube",
+      "record_excerpt": "Bihar Politics Update: Delimitation Bill के बाद Congress-RJD Split पर क्या बोलें Prashant Kishor?",
+      "incorrect_ai_insight": "relevant = true, group_type = [Other], implying a shared-expense discussion.",
+      "human_label": "relevant = false (political alliance split, unrelated to money shared between people)",
+      "why_it_was_wrong": "The YouTube search query for 'split' surfaced political news; the keyword gate matched the word 'Split' without checking the surrounding topic.",
+      "correction_applied": "Added YOUTUBE_EXCLUDED_TERMS filtering in src/collectors/youtube_collector.py and political-term negative patterns in src/analysis/relevance.py; relevance now requires explicit shared/group money or settlement context.",
+      "verified_after_correction": "relevant = false; 14 political news/comment records excluded from YouTube insights."
+    }
+  ]
+}

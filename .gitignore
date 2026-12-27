@@ -3,7 +3,10 @@ __pycache__/
 *.pyc
 .venv/
 venv/
-data/
+data/*
+!data/golden_dataset.json
+!data/golden_evaluation.json
+!data/golden_error_log.json
 credentials/
 *.db
 .streamlit/secrets.toml

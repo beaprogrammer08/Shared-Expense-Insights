@@ -17,6 +17,7 @@ Setup:
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Dict, List
 
 from google.auth.transport.requests import Request
@@ -31,9 +32,10 @@ from ..db import get_db, update_sync_state, upsert_record, count_records, utcnow
 from ..utils import clean_text, json_dumps, safe_dt
 
 
+# Only responses.readonly is required; form metadata (body.readonly) is optional
+# because the known-form question map is bundled and label inference has a fallback.
 SCOPES = [
     "https://www.googleapis.com/auth/forms.responses.readonly",
-    "https://www.googleapis.com/auth/forms.body.readonly",
 ]
 
 
@@ -154,6 +156,7 @@ class GoogleFormsOAuthCollector:
 
                 # Fallback 2: infer question labels from the public form by matching answer values
                 # to option choices. Works without forms.body scope.
+                resp: Dict[str, Any] = {}
                 needs_labels = False
                 try:
                     for r in resp.get("responses", []):
@@ -228,9 +231,10 @@ class GoogleFormsOAuthCollector:
                             q = question_titles.get(qid, qid)
                             val = _format_answer(ans)
                             if val:
-                                lines.append(f"{q}: {val}")
+                                lines.append(f"{clean_text(q, 300)}: {clean_text(val, 2000)}")
                         create_time = r.get("createTime")
-                        content = clean_text("\n".join(lines) if lines else json_dumps(answers), limit=12000)
+                        # Preserve one question per line so Q10 status parsing is reliable.
+                        content = ("\n".join(lines) if lines else clean_text(json_dumps(answers), limit=12000))[:12000]
                         raw = {"form_id": form_id, "responseId": rid, "response": r}
                         source_id = f"form_{rid}"
                         ok = upsert_record(
