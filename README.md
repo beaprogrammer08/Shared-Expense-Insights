@@ -57,7 +57,7 @@ Filters: date, source, group type, expense type, problem.
 cd /Users/dupeshbansal/final_project
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.streamlit.txt
 ```
 
 ### 2. Configure environment

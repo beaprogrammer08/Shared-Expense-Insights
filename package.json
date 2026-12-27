@@ -1,0 +1,9 @@
+{
+  "name": "shared-expense-insights",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Static research dashboard for shared-expense insights (Vercel).",
+  "scripts": {
+    "build": "echo 'Serving static insights snapshot'"
+  }
+}
