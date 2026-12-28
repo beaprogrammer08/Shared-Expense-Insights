@@ -15,11 +15,18 @@ def load_records() -> pd.DataFrame:
                 analysis = json.loads(r.analysis_json) if r.analysis_json else {}
             except Exception:
                 analysis = {}
+            try:
+                raw_meta = json.loads(r.raw_json) if r.raw_json else {}
+            except Exception:
+                raw_meta = {}
             data.append({
                 "id": r.id,
                 "source": r.source,
                 "source_id": r.source_id,
                 "source_url": r.source_url,
+                "provenance": raw_meta.get("provenance", "collector_api") if isinstance(raw_meta, dict) else "collector_api",
+                "subreddit": raw_meta.get("subreddit", "") if isinstance(raw_meta, dict) else "",
+                "url_kind": raw_meta.get("url_kind", "") if isinstance(raw_meta, dict) else "",
                 "author": r.author,
                 "title": r.title,
                 "content": r.content,

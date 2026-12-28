@@ -17,7 +17,7 @@ Continuously collects public/survey signals, stores them historically in SQLite,
 - Question IDs are mapped to readable labels via `src/collectors/google_form_question_map.json` (plus inference fallback), so no coded IDs appear in the dashboard.
 
 ### 2) Continuous public research collection (permitted sources)
-- **Reddit** (official API via PRAW): multi-subreddit search across Indian personal-finance, city, flatmate/roommate, travel and student communities using shared-expense/trip/rent/owed-money queries. Requires official Reddit script-app credentials.
+- **Reddit** (official API via PRAW): multi-subreddit search across Indian personal-finance, city, flatmate/roommate, travel and student communities using shared-expense/trip/rent/owed-money queries. Requires official Reddit script-app credentials. When credentials are unavailable, user-pasted Reddit text can be imported with `scripts/import_reddit_paste.py` — only user-authored posts/comments and verbatim user quotes are stored (Reddit AI-generated summary prose excluded), links point to Reddit search where exact permalinks were not in the paste, and Ops still reports that live API auto-sync is unauthenticated.
 - **YouTube** (official Data API v3): videos/comments about bill splitting, shared expenses, group travel and UPI settlements in India, with political/news "split" noise filtered out.
 - **Google Play Store & Apple App Store**: newest public reviews for Google Pay, PhonePe and Splitwise; deduped by review ID.
 - **Strict relevance gating** (`src/analysis/relevance.py`): generic UPI/payment failures, refunds, cashback, login bugs, and Splitwise subscription/daily-entry-limit complaints are excluded from shared-expense insights.

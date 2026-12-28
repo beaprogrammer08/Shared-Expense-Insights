@@ -83,11 +83,21 @@ def main():
             a = {}
         if not isinstance(a, dict):
             a = {}
+        try:
+            raw = json.loads(row["raw_json"] or "{}")
+        except Exception:
+            raw = {}
+        if not isinstance(raw, dict):
+            raw = {}
         rec = {
             "id": row["id"],
             "source": row["source"],
             "source_label": SOURCE_LABELS.get(row["source"], row["source"]),
             "source_url": row["source_url"] or "",
+            "provenance": raw.get("provenance", "collector_api"),
+            "subreddit": raw.get("subreddit") or "",
+            "entry_kind": raw.get("entry_kind", ""),
+            "url_kind": raw.get("url_kind", ""),
             "author": redact(row["author"]),
             "title": redact(row["title"]),
             "content": redact(row["content"]),

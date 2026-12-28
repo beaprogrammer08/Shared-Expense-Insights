@@ -365,7 +365,7 @@
           ${r.ambiguous ? `<span class="tag warn">ambiguous</span>` : ""}
           ${r.guardrail_applied ? `<span class="tag err">guardrail</span>` : ""}
           <div class="small">${esc(r.outcome_evidence || r.relevance_reason || "")}</div></td>` : ""}
-      <td>${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">Open ↗</a>` : "—"}</td>
+      <td>${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">${r.url_kind === "reddit_search_link" ? "Find on Reddit ↗" : "Open ↗"}</a>` : "—"}</td>
     </tr>`).join("") + `</tbody></table></div>` +
       (recs.length > n ? `<p class="small">Showing ${n} of ${fmt(recs.length)} matching records. Use the Evidence tab or search to explore more.</p>` : "");
   }
@@ -381,10 +381,12 @@
     return `<div class="evidence-card">
       <div class="head">
         <span class="tag blue">${esc(r.source_label)}</span>
-        <span>${day(r.created_at_source || r.collected_at)}</span>
-        <span>· collected ${day(r.collected_at)}</span>
+        ${r.subreddit ? `<span class="tag">r/${esc(r.subreddit)}</span>` : ""}
+        ${r.author ? `<span class="tag">u/${esc(r.author)}</span>` : ""}
+        ${r.source === "reddit" ? `<span class="tag ${r.settlement_outcome === "within_7d" ? "ok" : r.settlement_outcome === "delayed" ? "err" : ""}">${esc(r.settlement_outcome || "unknown")}</span>` : ""}
+        <span>${r.url_kind === "reddit_search_link" ? `added ${day(r.collected_at)} (date not in paste)` : day(r.created_at_source || r.collected_at) + " · collected " + day(r.collected_at)}</span>
         ${r.settlement_stage ? `<span class="tag">${esc(r.settlement_stage)}</span>` : ""}
-        ${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">Source ↗</a>` : ""}
+        ${r.source_url ? `<a href="${esc(r.source_url)}" target="_blank" rel="noopener">${r.url_kind === "reddit_search_link" ? "Find on Reddit ↗" : "Source ↗"}</a>` : ""}
       </div>
       ${kv}
       <div class="meta">${(r.problems || []).map((p) => `<span class="tag warn">${esc(p)}</span>`).join("")}
@@ -425,9 +427,11 @@
 
   function renderSourceTab(recs, source, emptyMsg) {
     const s = recs.filter((r) => r.source === source);
+    const manualCount = s.filter((r) => r.provenance === "user_pasted_reddit_text").length;
     if (!s.length) return `<h2>${esc(srcLabel(source))}</h2><div class="callout amber"><b>No records in view.</b> ${emptyMsg || "Try resetting filters or syncing this source."}</div>`;
     return `<h2>${esc(srcLabel(source))}</h2>
       <p class="sub">${fmt(s.length)} records in view · original evidence with source links.</p>
+      ${manualCount ? `<div class="callout blue"><b>${fmt(manualCount)} Reddit items were added from user-pasted Reddit page text</b> (posts, comments, and verbatim user quotes shown in the paste). Reddit’s AI-generated summary prose and community directory text were <b>excluded</b>, and no Reddit scraping was used. Exact permalinks and dates were not in the pasted text, so links open Reddit search for the exact title/quote and relevance is strictly tagged. Live Reddit API auto-sync still requires official API credentials (see Ops / Freshness).</div>` : ""}
       ${source === "google_form" ? `<div class="callout green"><b>Survey responses are shown with readable question labels</b> (e.g. “Q12. How did the actual payment happen…?: UPI in a different app”) — no coded question IDs.</div>` : ""}
       ${s.slice(0, 40).map(evidenceCard).join("")}
       ${s.length > 40 ? `<p class="small">Showing first 40 of ${fmt(s.length)}. Narrow with filters or search in the Evidence tab.</p>` : ""}`;
@@ -574,7 +578,7 @@
     switch (state.tab) {
       case "overview": el.innerHTML = renderOverview(recs); break;
       case "survey": el.innerHTML = renderSourceTab(recs, "google_form", "The Google Form responses are not in this snapshot."); break;
-      case "reddit": el.innerHTML = renderSourceTab(recs, "reddit", "Reddit official API credentials are not configured locally, so no Reddit records were collected."); break;
+      case "reddit": el.innerHTML = renderSourceTab(recs, "reddit", "No Reddit records in view. Official Reddit API credentials are not configured; you can adjust filters or import pasted Reddit items via scripts/import_reddit_paste.py."); break;
       case "youtube": el.innerHTML = renderSourceTab(recs, "youtube", "No YouTube records in view."); break;
       case "reviews": {
         const s = recs.filter((r) => r.source === "play_store" || r.source === "app_store");

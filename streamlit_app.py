@@ -355,7 +355,7 @@ def show_evidence_table(frame: pd.DataFrame, n: int = 20):
     if frame.empty:
         st.info("No data yet for this view. Try widening filters or syncing more sources.")
         return
-    cols = ["collected_at","source","title","evidence_quote","settlement_stage","why_settlement_delayed","product_opportunity","source_url"]
+    cols = ["collected_at","source","relevant","settlement_outcome","title","evidence_quote","settlement_stage","why_settlement_delayed","product_opportunity","source_url"]
     cols = [c for c in cols if c in frame.columns]
     show = frame[cols].head(n).copy()
     if "source" in show.columns:
@@ -363,6 +363,8 @@ def show_evidence_table(frame: pd.DataFrame, n: int = 20):
     rename = {
         "collected_at":"Collected on",
         "source":"Source",
+        "relevant":"Relevant",
+        "settlement_outcome":"7-day outcome",
         "title":"Title / summary",
         "evidence_quote":"What the user said (evidence)",
         "settlement_stage":"Where it got stuck",
@@ -519,10 +521,16 @@ with tabs[2]:
         if not probs.empty:
             st.plotly_chart(px.bar(probs.groupby("problems").size().reset_index(name="count").sort_values("count", ascending=False),
                                    x="problems", y="count"), use_container_width=True)
+        manual_n = int((r_df.get("provenance", "") == "user_pasted_reddit_text").sum()) if "provenance" in r_df.columns else 0
+        if manual_n:
+            st.info(f"{manual_n} Reddit items were imported from user-pasted Reddit page text (no scraping). "
+                    "Only user-authored posts, comments and verbatim user quotes are stored — Reddit's AI-generated summary prose was excluded. "
+                    "Exact permalinks/dates were not in the paste, so links open Reddit search for the exact title/quote. "
+                    "Official Reddit API auto-sync still requires credentials in .env.")
         st.markdown("#### Evidence")
         show_evidence_table(r_df.sort_values("collected_at", ascending=False), n=30)
     else:
-        st.info("No Reddit data yet. Add Reddit API credentials in .env and sync.")
+        st.info("No Reddit data yet. Add official Reddit API credentials in .env and sync, or import user-pasted Reddit text with scripts/import_reddit_paste.py.")
 
 # 4. Social Media Insights
 with tabs[3]:
