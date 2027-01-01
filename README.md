@@ -27,6 +27,8 @@ Continuously collects public/survey signals, stores them historically in SQLite,
 ### 3) Automatic updates / scheduling
 Background jobs (APScheduler, runs while app is running): Form every 10 min, Reddit every 6 h, YouTube every 24 h, app reviews every 24 h. Incremental checkpoints + DB unique constraint prevent duplicates; history is never overwritten. Ops/Freshness shows last success, next sync, new records and errors.
 
+Both dashboards show a **🔄 Refresh · dd/mm/yyyy** button labelled with today's date and allow the date filter to include today. In Streamlit, clicking it syncs all sources up to today and regenerates the static snapshot; on the static Vercel site it reloads the latest published snapshot (`data/insights.json`) without cache.
+
 ### 4) Structured analysis engine
 `src/analysis/openai_analyzer.py` (primary when `OPENAI_API_KEY` is configured) produces schema-validated JSON via a purpose-built system prompt: group/expense/stage/method/role/problems, 7-day outcome, what happened/expected/actual, why delayed, workaround, product opportunity, verbatim evidence quote, calibrated confidence and explicit ambiguous-record handling. `src/analysis/rule_based.py` is a transparent fallback using the same relevance, outcome and guardrail modules.
 

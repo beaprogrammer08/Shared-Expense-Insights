@@ -35,6 +35,14 @@
   const pct = (a, b) => (b ? Math.round((a / b) * 100) + "%" : "0%");
   const day = (iso) => iso ? String(iso).slice(0, 10) : "—";
   const dtShort = (iso) => iso ? String(iso).replace("T", " ").slice(0, 16) + " UTC" : "—";
+  const todayISO = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  const dmy = (iso) => {
+    const s = iso ? String(iso).slice(0, 10) : "";
+    return s.length === 10 ? `${s.slice(8, 10)}/${s.slice(5, 7)}/${s.slice(0, 4)}` : "—";
+  };
   const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const srcLabel = (s) => DATA.source_labels[s] || s;
 
@@ -60,10 +68,15 @@
     state.expenses = new Set(options.expenses);
     state.problems = new Set(options.problems);
     const dates = DATA.records.map((r) => String(r.collected_at || "").slice(0, 10)).filter(Boolean).sort();
-    $("dateFrom").value = dates[0] || "";
-    $("dateTo").value = dates[dates.length - 1] || "";
-    $("dateFrom").min = $("dateTo").min = dates[0] || "";
-    $("dateFrom").max = $("dateTo").max = dates[dates.length - 1] || "";
+    const today = todayISO();
+    const earliest = dates[0] || today;
+    // Allow selecting today even if no new records have been collected today yet.
+    $("dateFrom").min = $("dateTo").min = earliest;
+    $("dateFrom").max = $("dateTo").max = today;
+    $("dateFrom").value = earliest;
+    $("dateTo").value = today;
+    state.from = $("dateFrom").value;
+    state.to = $("dateTo").value;
   }
 
   function labelFor(kind, sel, all) {
@@ -620,6 +633,36 @@
     renderTab();
   }
 
+  function setFreshness(label) {
+    const today = todayISO();
+    const stale = day(DATA.generated_at) !== today && DATA.generated_at;
+    $("freshness").innerHTML = `<b>${esc(label)}</b>${fmt(DATA.records.length)} records · snapshot ${dmy(DATA.generated_at)} UTC` +
+      `<br/><span class="small">Today: ${dmy(today)}${stale ? " · Refresh to reload the latest snapshot" : ""}</span>`;
+    $("refreshData").textContent = `🔄 Refresh · ${dmy(today)}`;
+  }
+
+  async function reloadSnapshot() {
+    const btn = $("refreshData");
+    const label = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = "🔄 Refreshing…";
+    try {
+      const res = await fetch("data/insights.json?t=" + Date.now(), { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      DATA = await res.json();
+      initOptions();
+      renderDropdowns.forEach((f) => f());
+      renderTabs();
+      refresh();
+      setFreshness("Snapshot refreshed");
+    } catch (e) {
+      $("freshness").innerHTML = `<b>Refresh failed</b>Could not reload data/insights.json (${esc(e.message)})`;
+    } finally {
+      btn.disabled = false;
+      btn.textContent = label;
+    }
+  }
+
   async function boot() {
     try {
       const res = await fetch("data/insights.json", { cache: "no-store" });
@@ -627,9 +670,11 @@
       DATA = await res.json();
     } catch (e) {
       $("freshness").innerHTML = `<b>Data unavailable</b>Could not load data/insights.json (${esc(e.message)})`;
+      $("refreshData").textContent = `🔄 Refresh · ${dmy(todayISO())}`;
       return;
     }
-    $("freshness").innerHTML = `<b>Snapshot ready</b>${fmt(DATA.records.length)} records · ${dtShort(DATA.generated_at)}`;
+    $("refreshData").addEventListener("click", reloadSnapshot);
+    setFreshness("Snapshot ready");
     initOptions();
     buildFilters();
     renderTabs();

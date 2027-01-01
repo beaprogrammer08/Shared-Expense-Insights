@@ -66,6 +66,8 @@ h3 { margin: 20px 0 8px; font-size: 16px; color: var(--text); }
 .btn:hover { border-color: var(--accent); background: var(--accent-soft); }
 .btn-ghost { background: var(--accent); border-color: var(--accent); color: #163b33; }
 .btn-ghost:hover { background: #12b08f; border-color: #12b08f; color: #102f28; }
+.btn:disabled { opacity: .65; cursor: wait; }
+.head-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 
 .method { border: 1px solid var(--line); border-radius: 9px; padding: 9px 14px; margin-top: 10px; background: #f8fdfb; }
 .method summary { cursor: pointer; font-weight: 700; font-size: 13.5px; color: var(--accent-strong); }

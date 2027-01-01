@@ -81,3 +81,13 @@ def get_form_link() -> str:
 def save_form_link(link: str) -> None:
     with get_db() as db:
         set_setting(db, "google_form_link", link.strip())
+
+
+def get_last_refresh() -> str:
+    with get_db() as db:
+        return get_setting(db, "last_refresh_at", "")
+
+
+def save_last_refresh(value: str) -> None:
+    with get_db() as db:
+        set_setting(db, "last_refresh_at", value)

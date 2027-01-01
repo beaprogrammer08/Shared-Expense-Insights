@@ -1,5 +1,8 @@
 import json
+import subprocess
+import sys
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pandas as pd
 import plotly.express as px
@@ -12,8 +15,13 @@ from src.config import (
 from src.analysis.opportunities import rank_opportunities
 from src.db import init_db
 from src.scheduler import get_scheduler, trigger_sync, scheduler_status
-from src.ui.data_access import load_records, load_sync_state, get_form_link, save_form_link
+from src.ui.data_access import (
+    load_records, load_sync_state, get_form_link, save_form_link,
+    get_last_refresh, save_last_refresh,
+)
 from src.utils import extract_google_sheet_id
+
+SYNC_SOURCES = ["google_form", "reddit", "youtube", "play_store", "app_store"]
 
 st.set_page_config(page_title="Shared Expense Research Engine (India)", layout="wide")
 
@@ -74,6 +82,33 @@ def _start_scheduler():
 
 _start_scheduler()
 
+def _refresh_all_sources():
+    """Collect new records from every source, then update the static snapshot."""
+    results = [trigger_sync(s) for s in SYNC_SOURCES]
+    save_last_refresh(datetime.now(timezone.utc).isoformat())
+    # Keep the static Vercel dashboard's snapshot aligned with this refresh.
+    try:
+        subprocess.run(
+            [sys.executable, str(Path(__file__).parent / "scripts" / "export_for_vercel.py")],
+            check=True, capture_output=True, text=True, timeout=120,
+        )
+    except Exception as exc:
+        results.append({"source": "snapshot_export", "status": "failed", "error": str(exc)[:200]})
+    return results
+
+
+def _fmt_refresh(iso: str) -> str:
+    if not iso:
+        return "not yet refreshed"
+    try:
+        dt = datetime.fromisoformat(iso)
+        if dt.tzinfo:
+            dt = dt.astimezone()
+        return dt.strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return iso
+
+
 st.title("Shared Expense Insights")
 st.caption("A simple live view of how people in India split expenses, settle dues, and where money gets stuck.")
 
@@ -87,12 +122,25 @@ Live research from surveys, Reddit, YouTube, and app reviews about shared expens
     unsafe_allow_html=True,
 )
 
+today = datetime.now().date()
+last_refresh = get_last_refresh()
 c1, c2 = st.columns([1, 3])
 with c1:
-    if st.button("🔄 Refresh view", use_container_width=True):
+    if st.button(f"🔄 Refresh · {today.strftime('%d/%m/%Y')}", use_container_width=True,
+                 help=f"Collect new data up to today ({today.strftime('%d/%m/%Y')}) and reload both dashboards."):
+        with st.spinner("Refreshing data from all sources..."):
+            st.session_state["last_sync_results"] = _refresh_all_sources()
         st.rerun()
 with c2:
-    st.caption("This view updates automatically when new data is collected. Use refresh to reload the latest results.")
+    parts = [f"Today: {today.strftime('%d/%m/%Y')}", f"Last refreshed: {_fmt_refresh(last_refresh)}"]
+    res = st.session_state.get("last_sync_results") or []
+    if res:
+        added = sum(int(r.get("inserted") or 0) for r in res)
+        failed = sum(1 for r in res if r.get("status") == "failed")
+        parts.append(f"{added} new record(s)")
+        if failed:
+            parts.append(f"{failed} source(s) unavailable")
+    st.caption(" · ".join(parts) + ". Refresh collects new data up to today and reloads the latest results.")
 
 # -----------------
 # Sidebar controls
@@ -142,10 +190,8 @@ with st.sidebar:
             st.session_state["last_sync_results"] = [trigger_sync("app_store")]
             st.rerun()
         if st.button("Run all syncs", use_container_width=True):
-            results = []
-            for sname in ["google_form", "reddit", "youtube", "play_store", "app_store"]:
-                results.append(trigger_sync(sname))
-            st.session_state["last_sync_results"] = results
+            with st.spinner("Syncing all sources and updating snapshot..."):
+                st.session_state["last_sync_results"] = _refresh_all_sources()
             st.rerun()
 
         st.divider()
@@ -302,12 +348,16 @@ with st.expander("How we handle bias (complaints are louder than quiet success)"
 f1, f2, f3, f4, f5 = st.columns(5)
 if not df.empty:
     min_date = pd.to_datetime(df["collected_at"]).min().date()
-    max_date = pd.to_datetime(df["collected_at"]).max().date()
 else:
-    min_date = max_date = datetime.now().date()
+    min_date = today
+# Allow selecting today even when no records have been collected today yet.
+max_date = today
+if min_date > max_date:
+    min_date = max_date
 with f1:
-    st.markdown("**Date range**", help="Show records collected in this period.")
-    date_range = st.date_input("Date range", value=(min_date, max_date), label_visibility="collapsed")
+    st.markdown("**Date range**", help=f"Show records collected in this period (up to today, {max_date.strftime('%d/%m/%Y')}).")
+    date_range = st.date_input("Date range", value=(min_date, max_date),
+                               min_value=min_date, max_value=max_date, label_visibility="collapsed")
 
 source_options = list(SOURCE_LABELS.values())
 with f2:
@@ -772,6 +822,7 @@ with tabs[9]:
 if admin_view:
     with tabs[10]:
         st.subheader("Source freshness & sync health")
+        st.caption(f"Last manual refresh: {_fmt_refresh(get_last_refresh())} (today: {today.strftime('%d/%m/%Y')})")
         if not sync_df.empty:
             show_sync = sync_df.copy()
             if "source" in show_sync.columns:
